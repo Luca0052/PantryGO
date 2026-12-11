@@ -1,8 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { normalizeProductName } from '../../domain/constants/commonProducts';
 import { InventoryItem, InventoryItemDraft } from '../../domain/entities/InventoryItem';
-import { InventoryForm } from '../../presentation/components/inventory/InventoryForm';
+import {
+  InventoryForm,
+  InventoryFormExtraOptions,
+} from '../../presentation/components/inventory/InventoryForm';
 import { ActionDialog } from '../../presentation/components/ui/ActionDialog';
 import { Button } from '../../presentation/components/ui/Button';
 import { ErrorBanner } from '../../presentation/components/ui/ErrorBanner';
@@ -16,6 +20,7 @@ export default function EditInventoryScreen(): React.JSX.Element {
   const router = useRouter();
 
   const [item, setItem] = useState<InventoryItem | null>(null);
+  const [isEssential, setIsEssential] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -24,12 +29,16 @@ export default function EditInventoryScreen(): React.JSX.Element {
   useEffect(() => {
     if (!container || !household || !id) return;
     setIsLoading(true);
-    container.listInventory
-      .execute({ householdId: household.id })
-      .then((res) => {
+    Promise.all([
+      container.listInventory.execute({ householdId: household.id }),
+      container.manageEssentialItems.listNormalizedNames(household.id),
+    ])
+      .then(([res, essentials]) => {
         const found = res.items.find((entry) => entry.id === id) ?? null;
         setItem(found);
-        if (!found) {
+        if (found) {
+          setIsEssential(essentials.has(normalizeProductName(found.name)));
+        } else {
           setErrorMessage('No encontramos el alimento solicitado.');
         }
       })
@@ -37,7 +46,10 @@ export default function EditInventoryScreen(): React.JSX.Element {
       .finally(() => setIsLoading(false));
   }, [container, household, id]);
 
-  const handleSave = async (draft: InventoryItemDraft): Promise<void> => {
+  const handleSave = async (
+    draft: InventoryItemDraft,
+    extra: InventoryFormExtraOptions,
+  ): Promise<void> => {
     if (!container || !household || !item) return;
     setIsSaving(true);
     try {
@@ -46,6 +58,19 @@ export default function EditInventoryScreen(): React.JSX.Element {
         itemId: item.id,
         patch: draft,
       });
+
+      const currentEssentials = await container.manageEssentialItems.listNormalizedNames(
+        household.id,
+      );
+      const currentlyMarked = currentEssentials.has(normalizeProductName(draft.name));
+      if (extra.markAsEssential !== currentlyMarked) {
+        await container.manageEssentialItems.toggleEssential(
+          household.id,
+          draft.name,
+          draft.unit,
+        );
+      }
+
       router.back();
     } finally {
       setIsSaving(false);
@@ -75,6 +100,7 @@ export default function EditInventoryScreen(): React.JSX.Element {
         <>
           <InventoryForm
             initialValues={item}
+            initialIsEssential={isEssential}
             submitLabel="Guardar cambios"
             isSubmitting={isSaving}
             onSubmit={handleSave}

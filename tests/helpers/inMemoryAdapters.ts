@@ -1,4 +1,8 @@
-import { HouseholdRole, ReceiptStatus } from '../../src/domain/constants/pantryConstants';
+import {
+  HouseholdRole,
+  MeasurementUnit,
+  ReceiptStatus,
+} from '../../src/domain/constants/pantryConstants';
 import {
   DailyExpirationDigest,
   DEFAULT_REMINDER_PREFERENCES,
@@ -12,6 +16,10 @@ import { ShoppingItem, ShoppingList } from '../../src/domain/entities/ShoppingLi
 import { UserSession } from '../../src/domain/entities/User';
 import { AccountDataPort } from '../../src/domain/ports/AccountDataPort';
 import { AuthCredentials, AuthPort, SignUpInput } from '../../src/domain/ports/AuthPort';
+import {
+  EssentialItemsRepository,
+  EssentialProductRule,
+} from '../../src/domain/ports/EssentialItemsRepository';
 import { HouseholdRepository } from '../../src/domain/ports/HouseholdRepository';
 import {
   CreateInventoryItemInput,
@@ -505,5 +513,49 @@ export class FakeNotificationScheduler implements NotificationSchedulerPort {
 
   async sendImmediatePreview(householdId: string, digest: DailyExpirationDigest): Promise<void> {
     this.sentPreviews.push({ householdId, digest });
+  }
+}
+
+export class InMemoryEssentialItemsRepository implements EssentialItemsRepository {
+  public rules: EssentialProductRule[] = [];
+
+  async listByHousehold(householdId: string): Promise<readonly EssentialProductRule[]> {
+    return this.rules.filter((r) => r.householdId === householdId);
+  }
+
+  async isEssential(householdId: string, normalizedName: string): Promise<boolean> {
+    return this.rules.some(
+      (r) => r.householdId === householdId && r.normalizedName === normalizedName,
+    );
+  }
+
+  async markEssential(
+    householdId: string,
+    name: string,
+    normalizedName: string,
+    preferredUnit: MeasurementUnit | null,
+  ): Promise<EssentialProductRule> {
+    const existing = this.rules.find(
+      (r) => r.householdId === householdId && r.normalizedName === normalizedName,
+    );
+    if (existing) {
+      return existing;
+    }
+    const created: EssentialProductRule = {
+      id: nextId('ess'),
+      householdId,
+      name,
+      normalizedName,
+      preferredUnit,
+      createdAt: '2026-12-11T10:00:00.000Z',
+    };
+    this.rules.push(created);
+    return created;
+  }
+
+  async unmarkEssential(householdId: string, normalizedName: string): Promise<void> {
+    this.rules = this.rules.filter(
+      (r) => !(r.householdId === householdId && r.normalizedName === normalizedName),
+    );
   }
 }

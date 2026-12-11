@@ -5,6 +5,7 @@ import { SignUpAndCreateHouseholdUseCase } from '../../application/use-cases/aut
 import { AddInventoryItemUseCase } from '../../application/use-cases/inventory/AddInventoryItemUseCase';
 import { ConsumeInventoryItemUseCase } from '../../application/use-cases/inventory/ConsumeInventoryItemUseCase';
 import { ListInventoryUseCase } from '../../application/use-cases/inventory/ListInventoryUseCase';
+import { ManageEssentialItemsUseCase } from '../../application/use-cases/inventory/ManageEssentialItemsUseCase';
 import { UpdateInventoryItemUseCase } from '../../application/use-cases/inventory/UpdateInventoryItemUseCase';
 import { ManageExpirationRemindersUseCase } from '../../application/use-cases/notifications/ManageExpirationRemindersUseCase';
 import { SyncExpirationRemindersUseCase } from '../../application/use-cases/notifications/SyncExpirationRemindersUseCase';
@@ -16,6 +17,7 @@ import { GetShoppingListUseCase } from '../../application/use-cases/shopping/Get
 import { ManageShoppingItemUseCase } from '../../application/use-cases/shopping/ManageShoppingItemUseCase';
 import { AccountDataPort } from '../../domain/ports/AccountDataPort';
 import { AuthPort } from '../../domain/ports/AuthPort';
+import { EssentialItemsRepository } from '../../domain/ports/EssentialItemsRepository';
 import { HouseholdRepository } from '../../domain/ports/HouseholdRepository';
 import { InventoryRepository } from '../../domain/ports/InventoryRepository';
 import { LoggerPort } from '../../domain/ports/LoggerPort';
@@ -31,6 +33,7 @@ import { AppEnvConfig, createDemoEnvConfig, parseClientEnv } from '../config/env
 import {
   DemoAccountDataAdapter,
   DemoAuthAdapter,
+  DemoEssentialItemsRepository,
   DemoHouseholdRepository,
   DemoInventoryRepository,
   DemoNotificationSchedulerAdapter,
@@ -49,6 +52,7 @@ import { StubReceiptParserAdapter } from '../receipts/StubReceiptParserAdapter';
 import { SupabaseAccountDataAdapter } from '../supabase/SupabaseAccountDataAdapter';
 import { SupabaseAuthAdapter } from '../supabase/SupabaseAuthAdapter';
 import { createSupabaseClient } from '../supabase/supabaseClient';
+import { SupabaseEssentialItemsRepository } from '../supabase/SupabaseEssentialItemsRepository';
 import { SupabaseHouseholdRepository } from '../supabase/SupabaseHouseholdRepository';
 import { SupabaseInventoryRepository } from '../supabase/SupabaseInventoryRepository';
 import { SupabaseReceiptRepository } from '../supabase/SupabaseReceiptRepository';
@@ -65,6 +69,7 @@ export interface AppContainer {
   readonly addInventoryItem: AddInventoryItemUseCase;
   readonly updateInventoryItem: UpdateInventoryItemUseCase;
   readonly consumeInventoryItem: ConsumeInventoryItemUseCase;
+  readonly manageEssentialItems: ManageEssentialItemsUseCase;
   readonly getShoppingList: GetShoppingListUseCase;
   readonly manageShoppingItem: ManageShoppingItemUseCase;
   readonly uploadAndProcessReceipt: UploadAndProcessReceiptUseCase;
@@ -81,6 +86,7 @@ interface PortDependencies {
   readonly authPort: AuthPort;
   readonly householdRepository: HouseholdRepository;
   readonly inventoryRepository: InventoryRepository;
+  readonly essentialItemsRepository: EssentialItemsRepository;
   readonly shoppingRepository: ShoppingRepository;
   readonly receiptRepository: ReceiptRepository;
   readonly receiptStoragePort: ReceiptStoragePort;
@@ -148,6 +154,13 @@ function wireUseCases(deps: PortDependencies): AppContainer {
       guard,
       deps.logger,
       onInventoryChanged,
+      deps.essentialItemsRepository,
+      deps.shoppingRepository,
+    ),
+    manageEssentialItems: new ManageEssentialItemsUseCase(
+      deps.essentialItemsRepository,
+      guard,
+      deps.logger,
     ),
     getShoppingList: new GetShoppingListUseCase(deps.shoppingRepository, guard),
     manageShoppingItem: new ManageShoppingItemUseCase(
@@ -199,6 +212,7 @@ export function createDemoAppContainer(
     authPort: new DemoAuthAdapter(store),
     householdRepository: new DemoHouseholdRepository(store),
     inventoryRepository: new DemoInventoryRepository(store),
+    essentialItemsRepository: new DemoEssentialItemsRepository(store),
     shoppingRepository: new DemoShoppingRepository(store),
     receiptRepository: new DemoReceiptRepository(store),
     receiptStoragePort: new DemoReceiptStorageAdapter(),
@@ -226,6 +240,7 @@ export function createAppContainer(env: AppEnvConfig = parseClientEnv()): AppCon
     authPort: new SupabaseAuthAdapter(supabase),
     householdRepository: new SupabaseHouseholdRepository(supabase),
     inventoryRepository: new SupabaseInventoryRepository(supabase),
+    essentialItemsRepository: new SupabaseEssentialItemsRepository(supabase),
     shoppingRepository: new SupabaseShoppingRepository(supabase),
     receiptRepository,
     receiptStoragePort,

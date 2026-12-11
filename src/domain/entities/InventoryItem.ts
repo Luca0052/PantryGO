@@ -155,6 +155,32 @@ export function applyConsumption(
   };
 }
 
+export function applyQuantityIncrement(
+  item: InventoryItem,
+  addedAmount: number,
+  updatedAtIso: string,
+): InventoryItem {
+  if (item.status !== 'active') {
+    throw new InvalidStateTransitionError(
+      'Solo se puede incrementar la cantidad de alimentos activos.',
+      'ITEM_NOT_ACTIVE',
+    );
+  }
+  if (!Number.isFinite(addedAmount) || addedAmount <= 0) {
+    throw new ValidationError(
+      'La cantidad a sumar debe ser mayor a cero.',
+      'INVALID_INCREMENT_AMOUNT',
+    );
+  }
+
+  const base = item.quantity ?? 0;
+  return {
+    ...item,
+    quantity: Number((base + addedAmount).toFixed(3)),
+    updatedAt: updatedAtIso,
+  };
+}
+
 export function calculateExpirationUrgency(
   expirationDate: string | null,
   referenceDateIso: string,

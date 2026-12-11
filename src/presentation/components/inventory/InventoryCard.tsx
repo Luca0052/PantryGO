@@ -10,15 +10,31 @@ import { colors, radii, spacing, typography } from '../../theme/tokens';
 interface InventoryCardProps {
   readonly item: InventoryItem;
   readonly referenceDateIso: string;
+  readonly isEssential?: boolean;
   readonly onConsume: (item: InventoryItem) => void;
   readonly onEdit: (item: InventoryItem) => void;
+  readonly onToggleEssential?: (item: InventoryItem) => void;
+  readonly onQuickDecrement?: (item: InventoryItem) => void;
+  readonly onQuickIncrement?: (item: InventoryItem) => void;
+}
+
+export function formatDisplayDate(isoDate: string): string {
+  const parts = isoDate.split('-');
+  if (parts.length !== 3) {
+    return isoDate;
+  }
+  return `${parts[2]}/${parts[1]}/${parts[0]}`;
 }
 
 export function InventoryCard({
   item,
   referenceDateIso,
+  isEssential = false,
   onConsume,
   onEdit,
+  onToggleEssential,
+  onQuickDecrement,
+  onQuickIncrement,
 }: InventoryCardProps): React.JSX.Element {
   const urgency = calculateExpirationUrgency(item.expirationDate, referenceDateIso);
   const quantityLabel =
@@ -30,12 +46,52 @@ export function InventoryCard({
     <View style={styles.card} testID={`inventory-card-${item.id}`}>
       <View style={styles.headerRow}>
         <Text style={styles.name}>{item.name}</Text>
-        <View style={styles.locationBadge}>
-          <Text style={styles.locationText}>{esAR.locations[item.location]}</Text>
+        <View style={styles.badgesRight}>
+          {onToggleEssential ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                isEssential
+                  ? `Quitar ${item.name} de básicos`
+                  : `Marcar ${item.name} como básico`
+              }
+              onPress={() => onToggleEssential(item)}
+              style={[styles.essentialChip, isEssential && styles.essentialChipActive]}
+            >
+              <Text style={[styles.essentialText, isEssential && styles.essentialTextActive]}>
+                {isEssential ? '★ Básico' : '☆ Básico'}
+              </Text>
+            </Pressable>
+          ) : null}
+          <View style={styles.locationBadge}>
+            <Text style={styles.locationText}>{esAR.locations[item.location]}</Text>
+          </View>
         </View>
       </View>
 
-      <Text style={styles.meta}>{quantityLabel}</Text>
+      <View style={styles.quantityRow}>
+        <Text style={styles.meta}>{quantityLabel}</Text>
+        {onQuickDecrement && onQuickIncrement ? (
+          <View style={styles.stepperGroup}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Restar 1 a ${item.name}`}
+              onPress={() => onQuickDecrement(item)}
+              style={styles.stepperButton}
+            >
+              <Text style={styles.stepperText}>−1</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Sumar 1 a ${item.name}`}
+              onPress={() => onQuickIncrement(item)}
+              style={styles.stepperButton}
+            >
+              <Text style={styles.stepperText}>+1</Text>
+            </Pressable>
+          </View>
+        ) : null}
+      </View>
 
       {item.expirationDate ? (
         <View
@@ -62,7 +118,7 @@ export function InventoryCard({
               ? `${esAR.expiration.expired}: ${item.expirationDate}`
               : urgency === 'expiring_soon'
                 ? `${esAR.expiration.expiringSoon}: ${item.expirationDate}`
-                : `Vence: ${item.expirationDate}`}
+                : `Vence: ${formatDisplayDate(item.expirationDate)}`}
           </Text>
         </View>
       ) : null}
@@ -105,11 +161,37 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
   },
+  badgesRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
   name: {
     fontSize: typography.subtitle,
     fontWeight: '700',
     color: colors.textPrimary,
     flex: 1,
+  },
+  essentialChip: {
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  essentialChipActive: {
+    backgroundColor: colors.primarySoft,
+    borderColor: colors.primary,
+  },
+  essentialText: {
+    fontSize: typography.small,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  essentialTextActive: {
+    color: colors.primary,
+    fontWeight: '700',
   },
   locationBadge: {
     backgroundColor: colors.neutralBadge,
@@ -122,9 +204,36 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: colors.textSecondary,
   },
+  quantityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
   meta: {
     fontSize: typography.caption,
     color: colors.textSecondary,
+    fontWeight: '600',
+  },
+  stepperGroup: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  stepperButton: {
+    minWidth: 40,
+    minHeight: 32,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepperText: {
+    fontSize: typography.caption,
+    fontWeight: '700',
+    color: colors.textPrimary,
   },
   expirationBadge: {
     alignSelf: 'flex-start',

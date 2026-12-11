@@ -1,5 +1,8 @@
 import { SupabaseClient } from '@supabase/supabase-js';
-import { doesReceiptItemNeedReview } from '../../domain/entities/Receipt';
+import {
+  doesReceiptItemNeedReview,
+  inferLikelyStorageLocation,
+} from '../../domain/entities/Receipt';
 import { ProcessReceiptResult, ReceiptParserPort } from '../../domain/ports/ReceiptParserPort';
 import { mapSupabaseError } from '../supabase/mappers';
 
@@ -59,7 +62,7 @@ export class StubReceiptParserAdapter implements ReceiptParserPort {
       confirmed_name: line.detected_name,
       confirmed_quantity: line.quantity,
       confirmed_unit: line.unit,
-      confirmed_location: 'pantry',
+      confirmed_location: inferLikelyStorageLocation(line.detected_name),
     }));
 
     const { error: insertError } = await this.supabase.from('receipt_items').insert(rows);

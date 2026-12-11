@@ -1,7 +1,11 @@
-import React, { useCallback, useState } from 'react';
-import { FlatList, StyleSheet, TextInput, View } from 'react-native';
+import React, { useCallback, useMemo, useState } from 'react';
+import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
-import { StorageLocation } from '../../domain/constants/pantryConstants';
+import {
+  CommonProductSuggestion,
+  suggestCommonProducts,
+} from '../../domain/constants/commonProducts';
+import { MeasurementUnit, StorageLocation } from '../../domain/constants/pantryConstants';
 import { ShoppingItem, ShoppingList } from '../../domain/entities/ShoppingList';
 import { ShoppingItemRow } from '../../presentation/components/shopping/ShoppingItemRow';
 import { ActionDialog } from '../../presentation/components/ui/ActionDialog';
@@ -10,8 +14,9 @@ import { EmptyState } from '../../presentation/components/ui/EmptyState';
 import { ErrorBanner } from '../../presentation/components/ui/ErrorBanner';
 import { useAppContext } from '../../presentation/context/AppContext';
 import { presentErrorMessage } from '../../presentation/errors/presentError';
-import { parsePresentationInput, shoppingItemFormSchema } from '../../presentation/validation/inputSchemas';
+import { esAR } from '../../presentation/i18n/esAR';
 import { colors, radii, spacing, typography } from '../../presentation/theme/tokens';
+import { parsePresentationInput, shoppingItemFormSchema } from '../../presentation/validation/inputSchemas';
 
 export default function ShoppingScreen(): React.JSX.Element {
   const { container, household } = useAppContext();
@@ -20,10 +25,13 @@ export default function ShoppingScreen(): React.JSX.Element {
   const [items, setItems] = useState<readonly ShoppingItem[]>([]);
   const [newName, setNewName] = useState('');
   const [newQuantity, setNewQuantity] = useState('');
+  const [selectedUnit, setSelectedUnit] = useState<MeasurementUnit | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [moveTarget, setMoveTarget] = useState<ShoppingItem | null>(null);
+
+  const suggestions = useMemo(() => suggestCommonProducts(newName, 4), [newName]);
 
   const loadShopping = useCallback(async () => {
     if (!container || !household) return;
@@ -46,15 +54,19 @@ export default function ShoppingScreen(): React.JSX.Element {
     }, [loadShopping]),
   );
 
-  const handleAddItem = async (): Promise<void> => {
+  const submitNewItem = async (
+    nameValue: string,
+    qtyValue: string | number,
+    unitValue: MeasurementUnit | null,
+  ): Promise<void> => {
     if (!container || !household || !list) return;
     setErrorMessage(null);
     setIsAdding(true);
     try {
       const validated = parsePresentationInput(shoppingItemFormSchema, {
-        name: newName,
-        quantity: newQuantity,
-        unit: newQuantity.trim() ? 'unidad' : null,
+        name: nameValue,
+        quantity: qtyValue,
+        unit: unitValue,
       });
       await container.manageShoppingItem.addItem({
         householdId: household.id,
@@ -63,12 +75,26 @@ export default function ShoppingScreen(): React.JSX.Element {
       });
       setNewName('');
       setNewQuantity('');
+      setSelectedUnit(null);
       await loadShopping();
     } catch (error) {
       setErrorMessage(presentErrorMessage(error));
     } finally {
       setIsAdding(false);
     }
+  };
+
+  const handleAddFromInput = async (): Promise<void> => {
+    const resolvedUnit = selectedUnit ?? (newQuantity.trim() ? 'unidad' : null);
+    await submitNewItem(newName, newQuantity, resolvedUnit);
+  };
+
+  const handleQuickAddSuggestion = (suggestion: CommonProductSuggestion): void => {
+    void submitNewItem(
+      suggestion.name,
+      suggestion.defaultQuantity,
+      suggestion.defaultUnit,
+    );
   };
 
   const handleToggleCompleted = async (item: ShoppingItem): Promise<void> => {
@@ -116,7 +142,7 @@ export default function ShoppingScreen(): React.JSX.Element {
         <View style={styles.inputRow}>
           <TextInput
             accessibilityLabel="Nuevo artículo de compra"
-            placeholder="Agregar a la lista..."
+            placeholder="Agregar a la lista (ej. Leche, Huevos...)"
             placeholderTextColor={colors.textSecondary}
             value={newName}
             onChangeText={setNewName}
@@ -132,7 +158,29 @@ export default function ShoppingScreen(): React.JSX.Element {
             style={[styles.input, styles.qtyInput]}
           />
         </View>
-        <Button label="Agregar artículo" loading={isAdding} onPress={() => void handleAddItem()} />
+
+        {suggestions.length > 0 ? (
+          <View style={styles.suggestionRow}>
+            {suggestions.map((s) => (
+              <Pressable
+                key={s.normalizedName}
+                accessibilityRole="button"
+                onPress={() => handleQuickAddSuggestion(s)}
+                style={styles.suggestionChip}
+              >
+                <Text style={styles.suggestionText}>
+                  + {s.name} ({s.defaultQuantity} {esAR.units[s.defaultUnit]})
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+
+        <Button
+          label="Agregar artículo"
+          loading={isAdding}
+          onPress={() => void handleAddFromInput()}
+        />
       </View>
 
       <FlatList
@@ -200,6 +248,24 @@ const styles = StyleSheet.create({
   },
   qtyInput: {
     width: 78,
+  },
+  suggestionRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  suggestionChip: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    borderColor: colors.primary,
+    backgroundColor: colors.primarySoft,
+  },
+  suggestionText: {
+    fontSize: typography.small,
+    fontWeight: '700',
+    color: colors.primary,
   },
   listContent: {
     paddingHorizontal: spacing.lg,

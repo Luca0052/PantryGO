@@ -12,7 +12,7 @@ import { ErrorBanner } from '../../../presentation/components/ui/ErrorBanner';
 import { useAppContext } from '../../../presentation/context/AppContext';
 import { presentErrorMessage } from '../../../presentation/errors/presentError';
 import { esAR } from '../../../presentation/i18n/esAR';
-import { colors, spacing, typography } from '../../../presentation/theme/tokens';
+import { colors, radii, spacing, typography } from '../../../presentation/theme/tokens';
 
 export default function ReceiptReviewScreen(): React.JSX.Element {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -32,7 +32,10 @@ export default function ReceiptReviewScreen(): React.JSX.Element {
     try {
       const data = await container.getReceiptReview.getForReview(household.id, id);
       setReceipt(data.receipt);
-      setLines(data.items.map(toEditableReceiptLine));
+      const sortedLines = [...data.items]
+        .sort((a, b) => Number(b.needsReview) - Number(a.needsReview))
+        .map(toEditableReceiptLine);
+      setLines(sortedLines);
     } catch (error) {
       setErrorMessage(presentErrorMessage(error));
     } finally {
@@ -116,6 +119,9 @@ export default function ReceiptReviewScreen(): React.JSX.Element {
     );
   }
 
+  const reviewCount = lines.filter((line) => line.needsReview).length;
+  const selectedCount = lines.filter((line) => line.isSelected).length;
+
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <Text style={styles.title}>{esAR.receipts.reviewTitle}</Text>
@@ -126,6 +132,14 @@ export default function ReceiptReviewScreen(): React.JSX.Element {
         </Text>
       ) : null}
 
+      <View style={styles.summaryBanner}>
+        <Text style={styles.summaryText}>
+          {reviewCount > 0
+            ? `${reviewCount} ${reviewCount === 1 ? 'línea dudosa' : 'líneas dudosas'} arriba para revisar · ${selectedCount} seleccionados`
+            : `Todas las líneas claras · ${selectedCount} seleccionados`}
+        </Text>
+      </View>
+
       <ErrorBanner message={errorMessage} />
 
       {lines.map((line) => (
@@ -134,7 +148,7 @@ export default function ReceiptReviewScreen(): React.JSX.Element {
 
       <View style={styles.actions}>
         <Button
-          label={esAR.receipts.confirmSelected}
+          label={`${esAR.receipts.confirmSelected} (${selectedCount})`}
           loading={isSubmitting}
           onPress={() => void handleConfirmSelected()}
         />
@@ -179,7 +193,18 @@ const styles = StyleSheet.create({
   meta: {
     fontSize: typography.caption,
     color: colors.textSecondary,
-    marginBottom: spacing.sm,
+  },
+  summaryBanner: {
+    backgroundColor: colors.primarySoft,
+    borderRadius: radii.md,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    marginBottom: spacing.xs,
+  },
+  summaryText: {
+    color: colors.primary,
+    fontSize: typography.small,
+    fontWeight: '700',
   },
   actions: {
     gap: spacing.sm,

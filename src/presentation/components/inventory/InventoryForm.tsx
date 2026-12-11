@@ -1,8 +1,13 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  CommonProductSuggestion,
+  suggestCommonProducts,
+} from '../../../domain/constants/commonProducts';
 import {
   MEASUREMENT_UNITS,
   MeasurementUnit,
+  MS_PER_DAY,
   STORAGE_LOCATIONS,
   StorageLocation,
 } from '../../../domain/constants/pantryConstants';
@@ -13,20 +18,43 @@ import { inventoryFormSchema, parsePresentationInput } from '../../validation/in
 import { Button } from '../ui/Button';
 import { ErrorBanner } from '../ui/ErrorBanner';
 import { TextField } from '../ui/TextField';
+import { formatDisplayDate } from './InventoryCard';
+
+export interface InventoryFormExtraOptions {
+  readonly markAsEssential: boolean;
+}
 
 interface InventoryFormProps {
   readonly initialValues?: Partial<InventoryItemDraft>;
+  readonly initialIsEssential?: boolean;
   readonly submitLabel: string;
   readonly isSubmitting: boolean;
-  readonly onSubmit: (draft: InventoryItemDraft) => Promise<void>;
+  readonly onSubmit: (
+    draft: InventoryItemDraft,
+    extra: InventoryFormExtraOptions,
+  ) => Promise<void>;
 }
+
+function offsetIsoDate(offsetDays: number): string {
+  return new Date(Date.now() + offsetDays * MS_PER_DAY).toISOString().slice(0, 10);
+}
+
+const EXPIRATION_SHORTCUTS = [
+  { label: 'Mañana', days: 1 },
+  { label: '+3 días', days: 3 },
+  { label: '+1 semana', days: 7 },
+  { label: '+15 días', days: 15 },
+  { label: '+1 mes', days: 30 },
+] as const;
 
 export function InventoryForm({
   initialValues,
+  initialIsEssential = false,
   submitLabel,
   isSubmitting,
   onSubmit,
 }: InventoryFormProps): React.JSX.Element {
+  const isCreateMode = initialValues === undefined;
   const [name, setName] = useState(initialValues?.name ?? '');
   const [quantityText, setQuantityText] = useState(
     initialValues?.quantity !== undefined && initialValues.quantity !== null
@@ -35,10 +63,23 @@ export function InventoryForm({
   );
   const [unit, setUnit] = useState<MeasurementUnit | null>(initialValues?.unit ?? 'unidad');
   const [location, setLocation] = useState<StorageLocation>(initialValues?.location ?? 'pantry');
-  const [purchasedAt, setPurchasedAt] = useState(initialValues?.purchasedAt ?? '');
+  const [purchasedAt, setPurchasedAt] = useState(
+    initialValues?.purchasedAt ?? (isCreateMode ? offsetIsoDate(0) : ''),
+  );
   const [expirationDate, setExpirationDate] = useState(initialValues?.expirationDate ?? '');
+  const [showCustomDates, setShowCustomDates] = useState(false);
   const [notes, setNotes] = useState(initialValues?.notes ?? '');
+  const [markAsEssential, setMarkAsEssential] = useState(initialIsEssential);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const suggestions = useMemo(() => suggestCommonProducts(name, 5), [name]);
+
+  const applySuggestion = (suggestion: CommonProductSuggestion): void => {
+    setName(suggestion.name);
+    setQuantityText(String(suggestion.defaultQuantity));
+    setUnit(suggestion.defaultUnit);
+    setLocation(suggestion.defaultLocation);
+  };
 
   const handlePressSubmit = async (): Promise<void> => {
     setErrorMessage(null);
@@ -52,7 +93,7 @@ export function InventoryForm({
         expirationDate,
         notes,
       });
-      await onSubmit(validated);
+      await onSubmit(validated, { markAsEssential });
     } catch (error) {
       setErrorMessage(
         error instanceof Error ? error.message : 'Revisá los campos antes de guardar.',
@@ -61,15 +102,36 @@ export function InventoryForm({
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       <ErrorBanner message={errorMessage} />
 
       <TextField
         label="Nombre del alimento *"
-        placeholder="Ej. Leche entera"
+        placeholder="Escribí ej. Leche, Huevos, Yerba..."
         value={name}
         onChangeText={setName}
       />
+
+      {suggestions.length > 0 ? (
+        <View style={styles.suggestionsBox}>
+          <Text style={styles.helperCaption}>Sugerencias rápidas (completa unidad y ubicación):</Text>
+          <View style={styles.chipRow}>
+            {suggestions.map((s) => (
+              <Pressable
+                key={s.normalizedName}
+                accessibilityRole="button"
+                onPress={() => applySuggestion(s)}
+                style={styles.suggestionChip}
+              >
+                <Text style={styles.suggestionChipText}>
+                  + {s.name} ({s.defaultQuantity} {esAR.units[s.defaultUnit]} ·{' '}
+                  {esAR.locations[s.defaultLocation]})
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      ) : null}
 
       <TextField
         label="Cantidad"
@@ -117,19 +179,111 @@ export function InventoryForm({
         })}
       </View>
 
-      <TextField
-        label="Fecha de compra (opcional, AAAA-MM-DD)"
-        placeholder="2026-12-10"
-        value={purchasedAt}
-        onChangeText={setPurchasedAt}
-      />
+      <Pressable
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: markAsEssential }}
+        onPress={() => setMarkAsEssential((prev) => !prev)}
+        style={[styles.essentialCard, markAsEssential && styles.essentialCardActive]}
+      >
+        <Text style={[styles.essentialTitle, markAsEssential && styles.essentialTitleActive]}>
+          {markAsEssential ? '★ Es un Básico del hogar' : '☆ Marcar como Básico del hogar'}
+        </Text>
+        <Text style={styles.helperCaption}>
+          Cuando se termine por completo y no quede otro en casa, se agregará solo a Compras.
+        </Text>
+      </Pressable>
 
-      <TextField
-        label="Fecha de vencimiento confirmada (opcional, AAAA-MM-DD)"
-        placeholder="Dejar vacío si no figura en el envase"
-        value={expirationDate}
-        onChangeText={setExpirationDate}
-      />
+      <Text style={styles.sectionLabel}>
+        Vencimiento confirmado{' '}
+        {expirationDate ? `(${formatDisplayDate(expirationDate)})` : '(opcional)'}
+      </Text>
+      <View style={styles.chipRow}>
+        {EXPIRATION_SHORTCUTS.map((shortcut) => {
+          const targetIso = offsetIsoDate(shortcut.days);
+          const active = expirationDate === targetIso;
+          return (
+            <Pressable
+              key={shortcut.label}
+              accessibilityRole="button"
+              onPress={() => setExpirationDate(active ? '' : targetIso)}
+              style={[styles.chip, active && styles.chipActive]}
+            >
+              <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                {shortcut.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+        {expirationDate ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setExpirationDate('')}
+            style={styles.clearChip}
+          >
+            <Text style={styles.clearChipText}>Sin fecha</Text>
+          </Pressable>
+        ) : null}
+      </View>
+
+      <Text style={styles.sectionLabel}>
+        Fecha de compra {purchasedAt ? `(${formatDisplayDate(purchasedAt)})` : '(opcional)'}
+      </Text>
+      <View style={styles.chipRow}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setPurchasedAt(offsetIsoDate(0))}
+          style={[styles.chip, purchasedAt === offsetIsoDate(0) && styles.chipActive]}
+        >
+          <Text
+            style={[
+              styles.chipText,
+              purchasedAt === offsetIsoDate(0) && styles.chipTextActive,
+            ]}
+          >
+            Hoy
+          </Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setPurchasedAt(offsetIsoDate(-1))}
+          style={[styles.chip, purchasedAt === offsetIsoDate(-1) && styles.chipActive]}
+        >
+          <Text
+            style={[
+              styles.chipText,
+              purchasedAt === offsetIsoDate(-1) && styles.chipTextActive,
+            ]}
+          >
+            Ayer
+          </Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setShowCustomDates((prev) => !prev)}
+          style={styles.chip}
+        >
+          <Text style={styles.chipText}>
+            {showCustomDates ? 'Ocultar fecha exacta' : 'Otra fecha exacta...'}
+          </Text>
+        </Pressable>
+      </View>
+
+      {showCustomDates ? (
+        <View>
+          <TextField
+            label="Vencimiento exacto (AAAA-MM-DD)"
+            placeholder="Ej. 2026-12-28"
+            value={expirationDate}
+            onChangeText={setExpirationDate}
+          />
+          <TextField
+            label="Compra exacta (AAAA-MM-DD)"
+            placeholder="Ej. 2026-12-11"
+            value={purchasedAt}
+            onChangeText={setPurchasedAt}
+          />
+        </View>
+      ) : null}
 
       <TextField
         label="Notas (opcional)"
@@ -153,7 +307,28 @@ const styles = StyleSheet.create({
     fontSize: typography.caption,
     fontWeight: '600',
     color: colors.textPrimary,
+    marginBottom: spacing.xs,
+  },
+  helperCaption: {
+    fontSize: typography.small,
+    color: colors.textSecondary,
+    marginBottom: spacing.xs,
+  },
+  suggestionsBox: {
     marginBottom: spacing.sm,
+  },
+  suggestionChip: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    borderColor: colors.primary,
+    backgroundColor: colors.primarySoft,
+  },
+  suggestionChipText: {
+    fontSize: typography.small,
+    fontWeight: '700',
+    color: colors.primary,
   },
   chipRow: {
     flexDirection: 'row',
@@ -180,5 +355,37 @@ const styles = StyleSheet.create({
   },
   chipTextActive: {
     color: colors.onPrimary,
+  },
+  clearChip: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radii.pill,
+    backgroundColor: colors.dangerSoft,
+  },
+  clearChipText: {
+    fontSize: typography.caption,
+    color: colors.danger,
+    fontWeight: '600',
+  },
+  essentialCard: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    borderRadius: radii.md,
+    padding: spacing.md,
+    marginBottom: spacing.md,
+    gap: 2,
+  },
+  essentialCardActive: {
+    borderColor: colors.primary,
+    backgroundColor: colors.primarySoft,
+  },
+  essentialTitle: {
+    fontSize: typography.caption,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  essentialTitleActive: {
+    color: colors.primary,
   },
 });

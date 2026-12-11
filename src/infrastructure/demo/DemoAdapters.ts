@@ -1,4 +1,5 @@
-import { MS_PER_DAY, ReceiptStatus } from '../../domain/constants/pantryConstants';
+import { MS_PER_DAY, MeasurementUnit, ReceiptStatus } from '../../domain/constants/pantryConstants';
+import { normalizeProductName } from '../../domain/constants/commonProducts';
 import {
   DailyExpirationDigest,
   DEFAULT_REMINDER_PREFERENCES,
@@ -7,11 +8,20 @@ import {
 } from '../../domain/entities/ExpirationReminder';
 import { Household, HouseholdMember } from '../../domain/entities/Household';
 import { InventoryItem } from '../../domain/entities/InventoryItem';
-import { doesReceiptItemNeedReview, Receipt, ReceiptItem } from '../../domain/entities/Receipt';
+import {
+  doesReceiptItemNeedReview,
+  inferLikelyStorageLocation,
+  Receipt,
+  ReceiptItem,
+} from '../../domain/entities/Receipt';
 import { ShoppingItem, ShoppingList } from '../../domain/entities/ShoppingList';
 import { UserSession } from '../../domain/entities/User';
 import { AccountDataPort } from '../../domain/ports/AccountDataPort';
 import { AuthCredentials, AuthPort, SignUpInput } from '../../domain/ports/AuthPort';
+import {
+  EssentialItemsRepository,
+  EssentialProductRule,
+} from '../../domain/ports/EssentialItemsRepository';
 import { HouseholdRepository } from '../../domain/ports/HouseholdRepository';
 import {
   CreateInventoryItemInput,
@@ -51,6 +61,7 @@ export class DemoStore {
   public shoppingItems: ShoppingItem[];
   public receipts: Receipt[];
   public receiptItems: ReceiptItem[];
+  public essentials: EssentialProductRule[];
   public reminderPreferences = new Map<string, ReminderPreferences>();
   public scheduledDigests = new Map<string, readonly DailyExpirationDigest[]>();
   private sequence = 100;
@@ -208,6 +219,24 @@ export class DemoStore {
 
     this.receipts = [];
     this.receiptItems = [];
+    this.essentials = [
+      {
+        id: 'demo-ess-1',
+        householdId: DEMO_HOUSEHOLD_ID,
+        name: 'Leche entera',
+        normalizedName: normalizeProductName('Leche entera'),
+        preferredUnit: 'L',
+        createdAt: nowIso,
+      },
+      {
+        id: 'demo-ess-2',
+        householdId: DEMO_HOUSEHOLD_ID,
+        name: 'Yerba mate',
+        normalizedName: normalizeProductName('Yerba mate'),
+        preferredUnit: 'kg',
+        createdAt: nowIso,
+      },
+    ];
   }
 
   nextId(prefix: string): string {
@@ -595,7 +624,7 @@ export class DemoReceiptParserAdapter implements ReceiptParserPort {
         confirmedName: row.name,
         confirmedQuantity: row.quantity,
         confirmedUnit: row.unit,
-        confirmedLocation: row.location,
+        confirmedLocation: inferLikelyStorageLocation(row.name ?? row.rawLine),
         createdAt: nowIso,
       });
     }
@@ -621,6 +650,52 @@ export class DemoAccountDataAdapter implements AccountDataPort {
     this.store.members = this.store.members.filter((m) => m.householdId !== householdId);
     this.store.reminderPreferences.delete(householdId);
     this.store.scheduledDigests.delete(householdId);
+    this.store.essentials = this.store.essentials.filter((e) => e.householdId !== householdId);
+  }
+}
+
+export class DemoEssentialItemsRepository implements EssentialItemsRepository {
+  constructor(private readonly store: DemoStore) {}
+
+  async listByHousehold(householdId: string): Promise<readonly EssentialProductRule[]> {
+    return this.store.essentials.filter((e) => e.householdId === householdId);
+  }
+
+  async isEssential(householdId: string, normalizedName: string): Promise<boolean> {
+    return this.store.essentials.some(
+      (e) => e.householdId === householdId && e.normalizedName === normalizedName,
+    );
+  }
+
+  async markEssential(
+    householdId: string,
+    name: string,
+    normalizedName: string,
+    preferredUnit: MeasurementUnit | null,
+  ): Promise<EssentialProductRule> {
+    const existing = this.store.essentials.find(
+      (e) => e.householdId === householdId && e.normalizedName === normalizedName,
+    );
+    if (existing) {
+      return existing;
+    }
+
+    const created: EssentialProductRule = {
+      id: this.store.nextId('demo-ess'),
+      householdId,
+      name,
+      normalizedName,
+      preferredUnit,
+      createdAt: new Date().toISOString(),
+    };
+    this.store.essentials = [...this.store.essentials, created];
+    return created;
+  }
+
+  async unmarkEssential(householdId: string, normalizedName: string): Promise<void> {
+    this.store.essentials = this.store.essentials.filter(
+      (e) => !(e.householdId === householdId && e.normalizedName === normalizedName),
+    );
   }
 }
 

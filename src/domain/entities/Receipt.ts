@@ -8,6 +8,7 @@ import {
   STORAGE_LOCATIONS,
   StorageLocation,
 } from '../constants/pantryConstants';
+import { normalizeProductName } from '../constants/commonProducts';
 import { InvalidStateTransitionError, ValidationError } from '../errors/AppError';
 import { validateItemName } from './InventoryItem';
 
@@ -145,6 +146,67 @@ export function normalizeMeasurementUnit(rawUnit: string | null): MeasurementUni
     return null;
   }
   return UNIT_ALIASES[rawUnit.trim().toLowerCase()] ?? null;
+}
+
+const FREEZER_KEYWORDS = [
+  'congelad',
+  'helado',
+  'freezer',
+  'medallon',
+  'patitas',
+  'hielo',
+];
+
+const FRIDGE_KEYWORDS = [
+  'leche',
+  'yogur',
+  'queso',
+  'manteca',
+  'crema',
+  'jamon',
+  'salame',
+  'fiambre',
+  'salchicha',
+  'pollo',
+  'carne',
+  'bife',
+  'asado',
+  'huevo',
+  'tapa',
+  'tomate',
+  'lechuga',
+  'espinaca',
+  'rucula',
+  'zanahoria',
+];
+
+const NON_FOOD_OR_OTHER_KEYWORDS = [
+  'bolsa',
+  'detergente',
+  'lavandina',
+  'jabon',
+  'servilleta',
+  'papel higienico',
+  'rollo cocina',
+  'esponja',
+];
+
+export function inferLikelyStorageLocation(nameOrRawLine: string | null): StorageLocation {
+  if (!nameOrRawLine) {
+    return 'pantry';
+  }
+  const normalized = normalizeProductName(nameOrRawLine);
+
+  if (NON_FOOD_OR_OTHER_KEYWORDS.some((kw) => normalized.includes(kw))) {
+    return 'other';
+  }
+  if (FREEZER_KEYWORDS.some((kw) => normalized.includes(kw))) {
+    return 'freezer';
+  }
+  if (FRIDGE_KEYWORDS.some((kw) => normalized.includes(kw))) {
+    return 'fridge';
+  }
+  return 'pantry';
 }
 
 export function doesReceiptItemNeedReview(
