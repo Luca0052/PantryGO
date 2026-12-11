@@ -48,6 +48,7 @@ Ideal para inspeccionar y probar la interfaz desde tu PC en segundos, con datos 
    - `supabase/migrations/0001_initial_schema.sql`
    - `supabase/migrations/0002_household_essentials.sql`
    - `supabase/migrations/0003_household_sharing.sql`
+   - `supabase/migrations/0004_security_and_rls_hardening.sql`
 3. En **Authentication → URL Configuration → Redirect URLs** de Supabase, agregá las rutas de retorno para confirmación de correo y recuperación de contraseña:
    - `pantrygo://login`
    - `pantrygo://reset-password`
@@ -59,6 +60,22 @@ Ideal para inspeccionar y probar la interfaz desde tu PC en segundos, con datos 
    supabase functions deploy process-receipt
    ```
 5. Ejecutá `npm start` (para Expo Go / Android) o `npm run web`.
+
+## Opción 3: Compilar APK instalable de Android con EAS Build
+
+Para generar un `.apk` directo (sin Google Play) conectado a tu proyecto Supabase y compartirlo entre celulares Android:
+
+1. Verificá tu sesión de Expo y vinculá el proyecto:
+   ```bash
+   npx --yes eas-cli@latest whoami
+   npx --yes eas-cli@latest init
+   ```
+2. Asegurate de que el perfil `preview` en `eas.json` apunte a las variables públicas `EXPO_PUBLIC_SUPABASE_URL` y `EXPO_PUBLIC_SUPABASE_ANON_KEY` (nunca llaves privadas) y tenga `"buildType": "apk"`.
+3. Ejecutá el build en la nube de EAS:
+   ```bash
+   npx --yes eas-cli@latest build -p android --profile preview
+   ```
+4. Escaneá el código QR o abrí el enlace del artefacto `.apk` desde cada teléfono Android para instalarlo.
 
 ## Comandos de verificación
 

@@ -43,8 +43,28 @@ function validateHttpsOrLocalUrl(url: string, key: string): string {
   }
 }
 
+export function readStaticExpoPublicEnv(
+  runtimeEnv: Record<string, string | undefined> = process.env,
+): Record<string, string | undefined> {
+  return {
+    EXPO_PUBLIC_DEMO_MODE:
+      process.env.EXPO_PUBLIC_DEMO_MODE ?? runtimeEnv['EXPO_PUBLIC_DEMO_MODE'],
+    EXPO_PUBLIC_SUPABASE_URL:
+      process.env.EXPO_PUBLIC_SUPABASE_URL ?? runtimeEnv['EXPO_PUBLIC_SUPABASE_URL'],
+    EXPO_PUBLIC_SUPABASE_ANON_KEY:
+      process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? runtimeEnv['EXPO_PUBLIC_SUPABASE_ANON_KEY'],
+    EXPO_PUBLIC_OCR_PROVIDER_MODE:
+      process.env.EXPO_PUBLIC_OCR_PROVIDER_MODE ?? runtimeEnv['EXPO_PUBLIC_OCR_PROVIDER_MODE'],
+    EXPO_PUBLIC_APP_ENV: process.env.EXPO_PUBLIC_APP_ENV ?? runtimeEnv['EXPO_PUBLIC_APP_ENV'],
+    EXPO_PUBLIC_DEFAULT_LOCALE:
+      process.env.EXPO_PUBLIC_DEFAULT_LOCALE ?? runtimeEnv['EXPO_PUBLIC_DEFAULT_LOCALE'],
+    EXPO_PUBLIC_DEFAULT_CURRENCY:
+      process.env.EXPO_PUBLIC_DEFAULT_CURRENCY ?? runtimeEnv['EXPO_PUBLIC_DEFAULT_CURRENCY'],
+  };
+}
+
 export function createDemoEnvConfig(
-  rawEnv: Record<string, string | undefined> = process.env,
+  rawEnv: Record<string, string | undefined> = readStaticExpoPublicEnv(),
 ): AppEnvConfig {
   return {
     demoMode: true,
@@ -58,7 +78,7 @@ export function createDemoEnvConfig(
 }
 
 export function parseClientEnv(
-  rawEnv: Record<string, string | undefined> = process.env,
+  rawEnv: Record<string, string | undefined> = readStaticExpoPublicEnv(),
 ): AppEnvConfig {
   if (rawEnv.EXPO_PUBLIC_DEMO_MODE?.trim().toLowerCase() === 'true') {
     return createDemoEnvConfig(rawEnv);

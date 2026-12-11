@@ -15,6 +15,36 @@ describe('Demo mode container integration', () => {
     expect(config.supabaseUrl).toBe('');
   });
 
+  it('should_read_static_expo_public_process_env_when_no_override_is_passed', () => {
+    // Arrange
+    const previousValues = {
+      EXPO_PUBLIC_DEMO_MODE: process.env.EXPO_PUBLIC_DEMO_MODE,
+      EXPO_PUBLIC_SUPABASE_URL: process.env.EXPO_PUBLIC_SUPABASE_URL,
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY,
+      EXPO_PUBLIC_OCR_PROVIDER_MODE: process.env.EXPO_PUBLIC_OCR_PROVIDER_MODE,
+    };
+    process.env.EXPO_PUBLIC_DEMO_MODE = 'false';
+    process.env.EXPO_PUBLIC_SUPABASE_URL = 'https://example-project.supabase.co/';
+    process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY = 'public-anon-token';
+    process.env.EXPO_PUBLIC_OCR_PROVIDER_MODE = 'edge';
+
+    try {
+      // Act
+      const config = parseClientEnv();
+
+      // Assert
+      expect(config.demoMode).toBe(false);
+      expect(config.supabaseUrl).toBe('https://example-project.supabase.co');
+      expect(config.supabaseAnonKey).toBe('public-anon-token');
+      expect(config.ocrProviderMode).toBe('edge');
+    } finally {
+      process.env.EXPO_PUBLIC_DEMO_MODE = previousValues.EXPO_PUBLIC_DEMO_MODE;
+      process.env.EXPO_PUBLIC_SUPABASE_URL = previousValues.EXPO_PUBLIC_SUPABASE_URL;
+      process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY = previousValues.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+      process.env.EXPO_PUBLIC_OCR_PROVIDER_MODE = previousValues.EXPO_PUBLIC_OCR_PROVIDER_MODE;
+    }
+  });
+
   it('should_boot_preseeded_demo_household_inventory_shopping_and_receipt_pipeline', async () => {
     // Arrange
     const container = createDemoAppContainer();
