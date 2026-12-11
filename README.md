@@ -7,10 +7,10 @@ Aplicación móvil y web (Expo + TypeScript + Supabase) para administrar el inve
 El proyecto sigue una arquitectura limpia en capas con flujo de dependencias unidireccional (`presentation -> application -> domain <- infrastructure`):
 
 - `src/domain/`: Entidades, constantes de negocio, errores de dominio/infraestructura y puertos (interfaces). Sin dependencias externas.
-- `src/application/`: Casos de uso (Auth/Hogar, Inventario, Compras, Tickets, Recordatorios de vencimiento) y guardia de membresía por hogar (`HouseholdAccessGuard`).
-- `src/infrastructure/`: Adaptadores concretos para Supabase (Auth, PostgreSQL, Storage privado), notificaciones locales (`expo-notifications` + bus en app para Web/Demo), modo Demo local en memoria (`src/infrastructure/demo/`), proveedores OCR/IA (`EdgeFunctionReceiptParserAdapter`, `StubReceiptParserAdapter`), validación fail-fast de entorno (`env.ts`) y logging estructurado con redacción de PII/secretos (`StructuredLogger.ts`).
-- `src/presentation/`: Validación y sanitización de entradas (`Zod`), tokens visuales, textos (`es-AR`), contexto DI, diálogos multiplataforma (`ActionDialog`), componentes reutilizables y pantallas Expo Router en `src/app/`.
-- `supabase/migrations/`: Esquema PostgreSQL inicial, índices, restricciones `CHECK`, bucket privado `receipt-images` y políticas RLS por hogar.
+- `src/application/`: Casos de uso (Auth/Hogar con confirmación por correo y recuperación de contraseña, Inventario, Productos Básicos con reposición automática, Compras, Tickets y Recordatorios de vencimiento) y guardia de membresía por hogar (`HouseholdAccessGuard`).
+- `src/infrastructure/`: Adaptadores concretos para Supabase (Auth con deep links de confirmación/recuperación, PostgreSQL, Storage privado), notificaciones locales (`expo-notifications` + bus en app para Web/Demo), modo Demo local en memoria (`src/infrastructure/demo/`), proveedores OCR/IA (`EdgeFunctionReceiptParserAdapter`, `StubReceiptParserAdapter`), validación fail-fast de entorno (`env.ts`) y logging estructurado con redacción de PII/secretos (`StructuredLogger.ts`).
+- `src/presentation/`: Validación y sanitización de entradas (`Zod`), tokens visuales, textos (`es-AR`), contexto DI, diálogos multiplataforma (`ActionDialog`), barras de feedback con deshacer (`Snackbar`), componentes reutilizables y pantallas Expo Router en `src/app/`.
+- `supabase/migrations/`: Esquema PostgreSQL inicial (`0001_initial_schema.sql`), tabla de productos básicos por hogar (`0002_household_essentials.sql`), índices, restricciones `CHECK`, bucket privado `receipt-images` y políticas RLS por hogar.
 - `supabase/functions/process-receipt/`: Edge Function en Deno con adaptador intercambiable para OCR/IA (`stub`, `gemini`, `openai_compatible`) y validación estricta del JSON devuelto.
 - `tests/`: Pruebas unitarias (`tests/unit/`) e integración (`tests/integration/`).
 
@@ -44,13 +44,20 @@ Ideal para inspeccionar y probar la interfaz desde tu PC en segundos, con datos 
    - `EXPO_PUBLIC_SUPABASE_URL`
    - `EXPO_PUBLIC_SUPABASE_ANON_KEY`
    - `EXPO_PUBLIC_OCR_PROVIDER_MODE`: usar `stub` para desarrollo sin Edge Function desplegada, o `edge` para invocar `process-receipt`.
-2. Aplicá la migración SQL en tu proyecto Supabase (`supabase/migrations/0001_initial_schema.sql`).
-3. (Opcional para OCR real) Configurá los secretos de la Edge Function y desplegala:
+2. Aplicá las migraciones SQL en orden en el **SQL Editor** de tu proyecto Supabase:
+   - `supabase/migrations/0001_initial_schema.sql`
+   - `supabase/migrations/0002_household_essentials.sql`
+3. En **Authentication → URL Configuration → Redirect URLs** de Supabase, agregá las rutas de retorno para confirmación de correo y recuperación de contraseña:
+   - `pantrygo://login`
+   - `pantrygo://reset-password`
+   - `http://localhost:8081/login`
+   - `http://localhost:8081/reset-password`
+4. (Opcional para OCR real) Configurá los secretos de la Edge Function y desplegala:
    ```bash
    supabase secrets set OCR_PROVIDER=gemini OCR_PROVIDER_API_KEY=... OCR_PROVIDER_MODEL=gemini-2.5-flash OCR_PROVIDER_BASE_URL=https://generativelanguage.googleapis.com/v1beta
    supabase functions deploy process-receipt
    ```
-4. Ejecutá `npm start` (para Expo Go / Android) o `npm run web`.
+5. Ejecutá `npm start` (para Expo Go / Android) o `npm run web`.
 
 ## Comandos de verificación
 

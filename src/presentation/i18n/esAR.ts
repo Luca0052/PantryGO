@@ -40,6 +40,22 @@ export const esAR = {
     registerAction: 'Crear cuenta',
     goToRegister: '¿Primera vez? Creá tu cuenta',
     goToLogin: '¿Ya tenés cuenta? Iniciá sesión',
+    forgotPassword: 'Olvidé mi contraseña',
+    forgotTitle: 'Recuperar contraseña',
+    forgotHelp:
+      'Ingresá tu correo y, si existe una cuenta, te enviamos un enlace para elegir una contraseña nueva.',
+    forgotAction: 'Enviar enlace',
+    forgotSent:
+      'Si hay una cuenta con ese correo, te enviamos un enlace. Revisá tu bandeja de entrada y la carpeta de spam.',
+    resetTitle: 'Elegí tu nueva contraseña',
+    newPasswordLabel: 'Nueva contraseña',
+    confirmPasswordLabel: 'Repetí la nueva contraseña',
+    resetAction: 'Guardar contraseña',
+    resetLinkProblem: 'Pedir un nuevo enlace',
+    confirmEmailTitle: 'Confirmá tu correo',
+    confirmEmailBody:
+      'Te enviamos un mensaje a {email}. Tocá el enlace para activar tu cuenta y después iniciá sesión: tu hogar se crea automáticamente.',
+    backToLogin: 'Volver a iniciar sesión',
   },
   home: {
     scanReceiptCta: 'Escanear ticket',

@@ -18,10 +18,13 @@ function RootNavigator(): React.JSX.Element {
       return;
     }
 
-    const inAuthGroup = segments[0] === '(auth)';
+    const segmentList: readonly string[] = segments;
+    const inAuthGroup = segmentList[0] === '(auth)';
+    // The recovery screen must stay reachable even if an old session is still active.
+    const onPasswordResetScreen = inAuthGroup && segmentList[1] === 'reset-password';
     if (!session && !inAuthGroup) {
       router.replace('/(auth)/login');
-    } else if (session && inAuthGroup) {
+    } else if (session && inAuthGroup && !onPasswordResetScreen) {
       router.replace('/(tabs)');
     }
   }, [session, isInitializing, configError, segments, router]);

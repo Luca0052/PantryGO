@@ -1,3 +1,4 @@
+import { resolveInitialHouseholdName } from '../../../domain/entities/Household';
 import { ValidationError } from '../../../domain/errors/AppError';
 import { AuthPort } from '../../../domain/ports/AuthPort';
 import { HouseholdRepository } from '../../../domain/ports/HouseholdRepository';
@@ -8,8 +9,6 @@ export interface SignInInput {
   readonly email: string;
   readonly password: string;
 }
-
-const FALLBACK_HOUSEHOLD_NAME = 'Mi hogar';
 
 export class SignInUseCase {
   constructor(
@@ -29,7 +28,7 @@ export class SignInUseCase {
 
     if (!household) {
       household = await this.householdRepository.createHouseholdWithOwner(
-        FALLBACK_HOUSEHOLD_NAME,
+        resolveInitialHouseholdName(session.pendingHouseholdName),
         session.userId,
       );
     }

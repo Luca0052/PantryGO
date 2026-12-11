@@ -1,0 +1,180 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import * as Linking from 'expo-linking';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Button } from '../../presentation/components/ui/Button';
+import { ErrorBanner } from '../../presentation/components/ui/ErrorBanner';
+import { TextField } from '../../presentation/components/ui/TextField';
+import { useAppContext } from '../../presentation/context/AppContext';
+import { presentErrorMessage } from '../../presentation/errors/presentError';
+import { esAR } from '../../presentation/i18n/esAR';
+import { colors, radii, spacing, typography } from '../../presentation/theme/tokens';
+
+const LINK_WAIT_MS = 1500;
+
+type RecoveryPhase =
+  | { readonly kind: 'checking' }
+  | { readonly kind: 'ready' }
+  | { readonly kind: 'invalid'; readonly message: string };
+
+export default function ResetPasswordScreen(): React.JSX.Element {
+  const { beginPasswordRecovery, completePasswordReset } = useAppContext();
+  const router = useRouter();
+  const { link } = useLocalSearchParams<{ link?: string }>();
+  const linkingUrl = Linking.useURL();
+  const recoveryUrl = link ?? linkingUrl;
+
+  const [phase, setPhase] = useState<RecoveryPhase>({ kind: 'checking' });
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  // A recovery link carries a one-time refresh token: it must be consumed only once.
+  const consumedUrl = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (recoveryUrl === null) {
+      const timer = setTimeout(() => {
+        beginPasswordRecovery(null).catch((error) =>
+          setPhase({ kind: 'invalid', message: presentErrorMessage(error) }),
+        );
+      }, LINK_WAIT_MS);
+      return () => clearTimeout(timer);
+    }
+
+    if (consumedUrl.current === recoveryUrl) {
+      return;
+    }
+    consumedUrl.current = recoveryUrl;
+
+    beginPasswordRecovery(recoveryUrl)
+      .then(() => setPhase({ kind: 'ready' }))
+      .catch((error) => setPhase({ kind: 'invalid', message: presentErrorMessage(error) }));
+    return undefined;
+  }, [recoveryUrl, beginPasswordRecovery]);
+
+  const handleSave = async (): Promise<void> => {
+    setErrorMessage(null);
+    setIsSubmitting(true);
+    try {
+      await completePasswordReset(newPassword, confirmation);
+      router.replace('/(tabs)');
+    } catch (error) {
+      setErrorMessage(presentErrorMessage(error));
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  if (phase.kind === 'checking') {
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator size="large" color={colors.primary} />
+        <Text style={styles.help}>Verificando el enlace...</Text>
+      </View>
+    );
+  }
+
+  if (phase.kind === 'invalid') {
+    return (
+      <View style={styles.center}>
+        <View style={styles.card} accessibilityRole="alert">
+          <Text style={styles.title}>{esAR.auth.forgotTitle}</Text>
+          <Text style={styles.help}>{phase.message}</Text>
+          <Button
+            label={esAR.auth.resetLinkProblem}
+            onPress={() => router.replace('/(auth)/forgot-password')}
+          />
+          <Button
+            label={esAR.auth.backToLogin}
+            variant="ghost"
+            onPress={() => router.replace('/(auth)/login')}
+          />
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <KeyboardAvoidingView
+      style={styles.flex}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      <ScrollView contentContainerStyle={styles.container}>
+        <Text style={styles.title}>{esAR.auth.resetTitle}</Text>
+
+        <ErrorBanner message={errorMessage} />
+
+        <TextField
+          label={esAR.auth.newPasswordLabel}
+          secureTextEntry
+          placeholder="Mínimo 8 caracteres"
+          value={newPassword}
+          onChangeText={setNewPassword}
+        />
+
+        <TextField
+          label={esAR.auth.confirmPasswordLabel}
+          secureTextEntry
+          placeholder="Repetí la contraseña"
+          value={confirmation}
+          onChangeText={setConfirmation}
+        />
+
+        <Button
+          label={esAR.auth.resetAction}
+          loading={isSubmitting}
+          onPress={() => void handleSave()}
+        />
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+
+const styles = StyleSheet.create({
+  flex: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+  container: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    padding: spacing.xl,
+  },
+  center: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: spacing.xl,
+    gap: spacing.md,
+    backgroundColor: colors.background,
+  },
+  card: {
+    width: '100%',
+    maxWidth: 420,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.lg,
+    padding: spacing.xl,
+    gap: spacing.md,
+  },
+  title: {
+    fontSize: typography.title,
+    fontWeight: '700',
+    color: colors.textPrimary,
+    marginBottom: spacing.sm,
+  },
+  help: {
+    fontSize: typography.caption,
+    color: colors.textSecondary,
+  },
+});

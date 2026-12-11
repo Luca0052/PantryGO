@@ -36,6 +36,9 @@ export const MAX_ITEM_NAME_LENGTH = 120;
 export const MAX_HOUSEHOLD_NAME_LENGTH = 80;
 export const MAX_NOTES_LENGTH = 500;
 
+export const MIN_PASSWORD_LENGTH = 8;
+export const DEFAULT_HOUSEHOLD_NAME = 'Mi hogar';
+
 export const DEFAULT_REMINDER_DAYS_BEFORE = 3;
 export const MIN_REMINDER_DAYS_BEFORE = 1;
 export const MAX_REMINDER_DAYS_BEFORE = 7;

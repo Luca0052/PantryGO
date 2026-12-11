@@ -1,5 +1,6 @@
 import { HouseholdAccessGuard } from '../../application/services/HouseholdAccessGuard';
 import { ManageSessionUseCase } from '../../application/use-cases/auth/ManageSessionUseCase';
+import { ResetPasswordUseCase } from '../../application/use-cases/auth/ResetPasswordUseCase';
 import { SignInUseCase } from '../../application/use-cases/auth/SignInUseCase';
 import { SignUpAndCreateHouseholdUseCase } from '../../application/use-cases/auth/SignUpAndCreateHouseholdUseCase';
 import { AddInventoryItemUseCase } from '../../application/use-cases/inventory/AddInventoryItemUseCase';
@@ -52,6 +53,7 @@ import { StubReceiptParserAdapter } from '../receipts/StubReceiptParserAdapter';
 import { SupabaseAccountDataAdapter } from '../supabase/SupabaseAccountDataAdapter';
 import { SupabaseAuthAdapter } from '../supabase/SupabaseAuthAdapter';
 import { createSupabaseClient } from '../supabase/supabaseClient';
+import { buildAuthRedirectUrls } from '../supabase/redirectUrls';
 import { SupabaseEssentialItemsRepository } from '../supabase/SupabaseEssentialItemsRepository';
 import { SupabaseHouseholdRepository } from '../supabase/SupabaseHouseholdRepository';
 import { SupabaseInventoryRepository } from '../supabase/SupabaseInventoryRepository';
@@ -65,6 +67,7 @@ export interface AppContainer {
   readonly signUpAndCreateHousehold: SignUpAndCreateHouseholdUseCase;
   readonly signIn: SignInUseCase;
   readonly manageSession: ManageSessionUseCase;
+  readonly resetPassword: ResetPasswordUseCase;
   readonly listInventory: ListInventoryUseCase;
   readonly addInventoryItem: AddInventoryItemUseCase;
   readonly updateInventoryItem: UpdateInventoryItemUseCase;
@@ -136,6 +139,7 @@ function wireUseCases(deps: PortDependencies): AppContainer {
       guard,
       deps.logger,
     ),
+    resetPassword: new ResetPasswordUseCase(deps.authPort, deps.logger),
     listInventory: new ListInventoryUseCase(deps.inventoryRepository, guard),
     addInventoryItem: new AddInventoryItemUseCase(
       deps.inventoryRepository,
@@ -237,7 +241,7 @@ export function createAppContainer(env: AppEnvConfig = parseClientEnv()): AppCon
   return wireUseCases({
     env,
     logger,
-    authPort: new SupabaseAuthAdapter(supabase),
+    authPort: new SupabaseAuthAdapter(supabase, buildAuthRedirectUrls()),
     householdRepository: new SupabaseHouseholdRepository(supabase),
     inventoryRepository: new SupabaseInventoryRepository(supabase),
     essentialItemsRepository: new SupabaseEssentialItemsRepository(supabase),

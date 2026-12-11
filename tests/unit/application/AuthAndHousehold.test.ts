@@ -27,6 +27,9 @@ describe('Auth and Household use cases', () => {
     });
 
     // Assert
+    if (result.status !== 'signed_in') {
+      throw new Error('Expected signed_in status');
+    }
     expect(result.session.email).toBe('sofia@ejemplo.com');
     expect(result.household.name).toBe('Casa Palermo');
     const membership = await householdRepo.getMembership(result.household.id, result.session.userId);

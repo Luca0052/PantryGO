@@ -16,8 +16,9 @@ import {
 } from '../../domain/entities/Receipt';
 import { ShoppingItem, ShoppingList } from '../../domain/entities/ShoppingList';
 import { UserSession } from '../../domain/entities/User';
+import { UnauthorizedError, ValidationError } from '../../domain/errors/AppError';
 import { AccountDataPort } from '../../domain/ports/AccountDataPort';
-import { AuthCredentials, AuthPort, SignUpInput } from '../../domain/ports/AuthPort';
+import { AuthCredentials, AuthPort, SignUpInput, SignUpOutcome } from '../../domain/ports/AuthPort';
 import {
   EssentialItemsRepository,
   EssentialProductRule,
@@ -51,6 +52,7 @@ function isoDaysFromToday(offsetDays: number): string {
 const DEMO_USER_ID = 'demo-user-1';
 const DEMO_HOUSEHOLD_ID = 'demo-household-1';
 const DEMO_SHOPPING_LIST_ID = 'demo-list-1';
+export const DEMO_RECOVERY_URL = 'demo://recovery';
 
 export class DemoStore {
   public session: UserSession | null;
@@ -252,13 +254,13 @@ export class DemoAuthAdapter implements AuthPort {
     return this.store.session;
   }
 
-  async signUp(input: SignUpInput): Promise<UserSession> {
+  async signUp(input: SignUpInput): Promise<SignUpOutcome> {
     this.store.session = {
       userId: this.store.nextId('demo-user'),
       email: input.email,
       displayName: input.displayName,
     };
-    return this.store.session;
+    return { status: 'signed_in', session: this.store.session };
   }
 
   async signIn(credentials: AuthCredentials): Promise<UserSession> {
@@ -276,6 +278,29 @@ export class DemoAuthAdapter implements AuthPort {
 
   async requestPasswordReset(_email: string): Promise<void> {
     return;
+  }
+
+  async startPasswordRecovery(recoveryUrl: string): Promise<void> {
+    if (recoveryUrl !== DEMO_RECOVERY_URL) {
+      throw new ValidationError(
+        'El enlace venció o no es válido. Pedí uno nuevo desde "Olvidé mi contraseña".',
+        'RECOVERY_LINK_INVALID',
+      );
+    }
+    this.store.session = {
+      userId: DEMO_USER_ID,
+      email: 'sofia@pantrygo.demo',
+      displayName: 'Sofía (Demo)',
+    };
+  }
+
+  async updatePassword(_newPassword: string): Promise<void> {
+    if (!this.store.session) {
+      throw new UnauthorizedError(
+        'La sesión de recuperación venció. Pedí un nuevo enlace.',
+        'RECOVERY_SESSION_EXPIRED',
+      );
+    }
   }
 }
 

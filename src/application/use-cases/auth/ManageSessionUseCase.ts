@@ -1,5 +1,5 @@
-import { Household } from '../../../domain/entities/Household';
-import { UserSession } from '../../../domain/entities/User';
+import { Household, resolveInitialHouseholdName } from '../../../domain/entities/Household';
+import { isPlausibleEmail, UserSession } from '../../../domain/entities/User';
 import { ForbiddenError, ValidationError } from '../../../domain/errors/AppError';
 import { AccountDataPort } from '../../../domain/ports/AccountDataPort';
 import { AuthPort } from '../../../domain/ports/AuthPort';
@@ -29,7 +29,10 @@ export class ManageSessionUseCase {
 
     let household = await this.householdRepository.getPrimaryHouseholdForUser(session.userId);
     if (!household) {
-      household = await this.householdRepository.createHouseholdWithOwner('Mi hogar', session.userId);
+      household = await this.householdRepository.createHouseholdWithOwner(
+        resolveInitialHouseholdName(session.pendingHouseholdName),
+        session.userId,
+      );
     }
 
     return { session, household };
@@ -42,7 +45,7 @@ export class ManageSessionUseCase {
 
   async requestPasswordReset(email: string): Promise<void> {
     const trimmed = email.trim().toLowerCase();
-    if (!trimmed || !trimmed.includes('@')) {
+    if (!isPlausibleEmail(trimmed)) {
       throw new ValidationError('Ingresá un correo electrónico válido.', 'INVALID_EMAIL');
     }
     await this.authPort.requestPasswordReset(trimmed);

@@ -1,4 +1,5 @@
 import {
+  DEFAULT_HOUSEHOLD_NAME,
   HouseholdRole,
   MAX_HOUSEHOLD_NAME_LENGTH,
 } from '../constants/pantryConstants';
@@ -31,6 +32,14 @@ export function validateHouseholdName(rawName: string): string {
       `El nombre del hogar no puede superar los ${MAX_HOUSEHOLD_NAME_LENGTH} caracteres.`,
       'HOUSEHOLD_NAME_TOO_LONG',
     );
+  }
+  return trimmed;
+}
+
+export function resolveInitialHouseholdName(hint: string | null | undefined): string {
+  const trimmed = hint?.trim() ?? '';
+  if (trimmed.length === 0 || trimmed.length > MAX_HOUSEHOLD_NAME_LENGTH) {
+    return DEFAULT_HOUSEHOLD_NAME;
   }
   return trimmed;
 }

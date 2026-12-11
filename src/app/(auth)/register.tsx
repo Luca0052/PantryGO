@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Button } from '../../presentation/components/ui/Button';
 import { ErrorBanner } from '../../presentation/components/ui/ErrorBanner';
@@ -7,7 +7,7 @@ import { TextField } from '../../presentation/components/ui/TextField';
 import { useAppContext } from '../../presentation/context/AppContext';
 import { presentErrorMessage } from '../../presentation/errors/presentError';
 import { esAR } from '../../presentation/i18n/esAR';
-import { colors, spacing, typography } from '../../presentation/theme/tokens';
+import { colors, radii, spacing, typography } from '../../presentation/theme/tokens';
 
 export default function RegisterScreen(): React.JSX.Element {
   const { signUp } = useAppContext();
@@ -18,18 +18,36 @@ export default function RegisterScreen(): React.JSX.Element {
   const [password, setPassword] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [emailPendingConfirmation, setEmailPendingConfirmation] = useState<string | null>(null);
 
   const handleRegister = async (): Promise<void> => {
     setErrorMessage(null);
     setIsSubmitting(true);
     try {
-      await signUp({ email, password, displayName, householdName });
+      const feedback = await signUp({ email, password, displayName, householdName });
+      if (feedback.status === 'confirmation_required') {
+        setEmailPendingConfirmation(feedback.email);
+      }
     } catch (error) {
       setErrorMessage(presentErrorMessage(error));
     } finally {
       setIsSubmitting(false);
     }
   };
+
+  if (emailPendingConfirmation !== null) {
+    return (
+      <View style={styles.confirmationScreen}>
+        <View style={styles.confirmationCard} accessibilityRole="alert">
+          <Text style={styles.title}>{esAR.auth.confirmEmailTitle}</Text>
+          <Text style={styles.confirmationBody}>
+            {esAR.auth.confirmEmailBody.replace('{email}', emailPendingConfirmation)}
+          </Text>
+          <Button label={esAR.auth.backToLogin} onPress={() => router.replace('/(auth)/login')} />
+        </View>
+      </View>
+    );
+  }
 
   return (
     <KeyboardAvoidingView
@@ -107,5 +125,23 @@ const styles = StyleSheet.create({
   },
   secondaryAction: {
     marginTop: spacing.md,
+  },
+  confirmationScreen: {
+    flex: 1,
+    justifyContent: 'center',
+    padding: spacing.xl,
+    backgroundColor: colors.background,
+  },
+  confirmationCard: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.lg,
+    padding: spacing.xl,
+    gap: spacing.md,
+  },
+  confirmationBody: {
+    fontSize: typography.body,
+    color: colors.textSecondary,
   },
 });

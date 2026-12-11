@@ -7,6 +7,7 @@ import {
   MAX_RECEIPT_FILE_SIZE_BYTES,
   MAX_REMINDER_DAYS_BEFORE,
   MEASUREMENT_UNITS,
+  MIN_PASSWORD_LENGTH,
   MIN_REMINDER_DAYS_BEFORE,
   STORAGE_LOCATIONS,
 } from '../../domain/constants/pantryConstants';
@@ -44,9 +45,30 @@ export const signInInputSchema = z.object({
   password: z.string().min(1, 'Ingresá tu contraseña.'),
 });
 
+export const forgotPasswordInputSchema = z.object({
+  email: z.string().trim().toLowerCase().email('Ingresá un correo válido.'),
+});
+
+export const resetPasswordInputSchema = z
+  .object({
+    newPassword: z
+      .string()
+      .min(
+        MIN_PASSWORD_LENGTH,
+        `La contraseña debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`,
+      ),
+    confirmation: z.string(),
+  })
+  .refine((value) => value.newPassword === value.confirmation, {
+    message: 'Las contraseñas no coinciden.',
+    path: ['confirmation'],
+  });
+
 export const signUpInputSchema = z.object({
   email: z.string().trim().toLowerCase().email('Ingresá un correo válido.'),
-  password: z.string().min(8, 'La contraseña debe tener al menos 8 caracteres.'),
+  password: z
+    .string()
+    .min(MIN_PASSWORD_LENGTH, `La contraseña debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`),
   displayName: z
     .string()
     .transform(sanitizeText)

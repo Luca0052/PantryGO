@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useEffect, useMemo, useState } from 'react';
 import { Household } from '../../domain/entities/Household';
 import { UserSession } from '../../domain/entities/User';
 import {
@@ -6,12 +6,19 @@ import {
   createAppContainer,
   createDemoAppContainer,
 } from '../../infrastructure/container/AppContainer';
+import { DEMO_RECOVERY_URL } from '../../infrastructure/demo/DemoAdapters';
 import { presentErrorMessage } from '../errors/presentError';
 import {
+  forgotPasswordInputSchema,
   parsePresentationInput,
+  resetPasswordInputSchema,
   signInInputSchema,
   signUpInputSchema,
 } from '../validation/inputSchemas';
+
+export type SignUpFeedback =
+  | { readonly status: 'signed_in' }
+  | { readonly status: 'confirmation_required'; readonly email: string };
 
 interface AppContextValue {
   readonly container: AppContainer | null;
@@ -19,6 +26,7 @@ interface AppContextValue {
   readonly household: Household | null;
   readonly isInitializing: boolean;
   readonly isDemoMode: boolean;
+  readonly demoRecoveryLink: string | null;
   readonly configError: string | null;
   enableDemoMode(): void;
   signIn(rawEmail: string, rawPassword: string): Promise<void>;
@@ -27,8 +35,11 @@ interface AppContextValue {
     password: string;
     displayName: string;
     householdName: string;
-  }): Promise<void>;
+  }): Promise<SignUpFeedback>;
   signOut(): Promise<void>;
+  requestPasswordReset(rawEmail: string): Promise<void>;
+  beginPasswordRecovery(recoveryUrl: string | null): Promise<void>;
+  completePasswordReset(newPassword: string, confirmation: string): Promise<void>;
   deleteHouseholdData(): Promise<void>;
   refreshSession(): Promise<void>;
 }
@@ -82,18 +93,24 @@ export function AppProvider({ children }: { readonly children: React.ReactNode }
     setContainer(createDemoAppContainer());
   }, []);
 
+  const requireContainer = useCallback((): AppContainer => {
+    if (!container) {
+      throw new Error(configError ?? 'Configuración incompleta.');
+    }
+    return container;
+  }, [container, configError]);
+
   const signIn = useCallback(
     async (rawEmail: string, rawPassword: string) => {
-      if (!container) throw new Error(configError ?? 'Configuración incompleta.');
       const validated = parsePresentationInput(signInInputSchema, {
         email: rawEmail,
         password: rawPassword,
       });
-      const result = await container.signIn.execute(validated);
+      const result = await requireContainer().signIn.execute(validated);
       setSession(result.session);
       setHousehold(result.household);
     },
-    [container, configError],
+    [requireContainer],
   );
 
   const signUp = useCallback(
@@ -102,14 +119,17 @@ export function AppProvider({ children }: { readonly children: React.ReactNode }
       password: string;
       displayName: string;
       householdName: string;
-    }) => {
-      if (!container) throw new Error(configError ?? 'Configuración incompleta.');
+    }): Promise<SignUpFeedback> => {
       const validated = parsePresentationInput(signUpInputSchema, input);
-      const result = await container.signUpAndCreateHousehold.execute(validated);
+      const result = await requireContainer().signUpAndCreateHousehold.execute(validated);
+      if (result.status === 'confirmation_required') {
+        return { status: 'confirmation_required', email: result.email };
+      }
       setSession(result.session);
       setHousehold(result.household);
+      return { status: 'signed_in' };
     },
-    [container, configError],
+    [requireContainer],
   );
 
   const signOut = useCallback(async () => {
@@ -118,6 +138,36 @@ export function AppProvider({ children }: { readonly children: React.ReactNode }
     setSession(null);
     setHousehold(null);
   }, [container]);
+
+  const requestPasswordReset = useCallback(
+    async (rawEmail: string) => {
+      const validated = parsePresentationInput(forgotPasswordInputSchema, { email: rawEmail });
+      await requireContainer().manageSession.requestPasswordReset(validated.email);
+    },
+    [requireContainer],
+  );
+
+  const beginPasswordRecovery = useCallback(
+    async (recoveryUrl: string | null) => {
+      await requireContainer().resetPassword.beginRecovery(recoveryUrl);
+    },
+    [requireContainer],
+  );
+
+  const completePasswordReset = useCallback(
+    async (newPassword: string, confirmation: string) => {
+      const validated = parsePresentationInput(resetPasswordInputSchema, {
+        newPassword,
+        confirmation,
+      });
+      const activeContainer = requireContainer();
+      await activeContainer.resetPassword.complete(validated);
+      const ctx = await activeContainer.manageSession.getCurrentContext();
+      setSession(ctx?.session ?? null);
+      setHousehold(ctx?.household ?? null);
+    },
+    [requireContainer],
+  );
 
   const deleteHouseholdData = useCallback(async () => {
     if (!container || !household) return;
@@ -133,11 +183,15 @@ export function AppProvider({ children }: { readonly children: React.ReactNode }
       household,
       isInitializing,
       isDemoMode: container?.env.demoMode ?? false,
+      demoRecoveryLink: container?.env.demoMode ? DEMO_RECOVERY_URL : null,
       configError,
       enableDemoMode,
       signIn,
       signUp,
       signOut,
+      requestPasswordReset,
+      beginPasswordRecovery,
+      completePasswordReset,
       deleteHouseholdData,
       refreshSession,
     }),
@@ -151,6 +205,9 @@ export function AppProvider({ children }: { readonly children: React.ReactNode }
       signIn,
       signUp,
       signOut,
+      requestPasswordReset,
+      beginPasswordRecovery,
+      completePasswordReset,
       deleteHouseholdData,
       refreshSession,
     ],
@@ -160,7 +217,7 @@ export function AppProvider({ children }: { readonly children: React.ReactNode }
 }
 
 export function useAppContext(): AppContextValue {
-  const ctx = useContext(AppContext);
+  const ctx = React.useContext(AppContext);
   if (!ctx) {
     throw new Error('useAppContext must be used inside AppProvider');
   }

@@ -15,7 +15,8 @@ import { Receipt, ReceiptItem } from '../../src/domain/entities/Receipt';
 import { ShoppingItem, ShoppingList } from '../../src/domain/entities/ShoppingList';
 import { UserSession } from '../../src/domain/entities/User';
 import { AccountDataPort } from '../../src/domain/ports/AccountDataPort';
-import { AuthCredentials, AuthPort, SignUpInput } from '../../src/domain/ports/AuthPort';
+import { AuthCredentials, AuthPort, SignUpInput, SignUpOutcome } from '../../src/domain/ports/AuthPort';
+import { UnauthorizedError, ValidationError } from '../../src/domain/errors/AppError';
 import {
   EssentialItemsRepository,
   EssentialProductRule,
@@ -67,19 +68,29 @@ export class FakeLogger implements LoggerPort {
 
 export class FakeAuthPort implements AuthPort {
   public currentSession: UserSession | null = null;
+  public requireEmailConfirmation = false;
   public resetRequests: string[] = [];
+  public updatedPasswords: string[] = [];
+  public readonly validRecoveryUrl =
+    'pantrygo://reset-password#access_token=access&refresh_token=refresh&type=recovery';
+  private readonly pendingHouseholdNames = new Map<string, string>();
 
   async getCurrentSession(): Promise<UserSession | null> {
     return this.currentSession;
   }
 
-  async signUp(input: SignUpInput): Promise<UserSession> {
+  async signUp(input: SignUpInput): Promise<SignUpOutcome> {
+    this.pendingHouseholdNames.set(input.email, input.householdName);
+    if (this.requireEmailConfirmation) {
+      return { status: 'confirmation_required', email: input.email };
+    }
     this.currentSession = {
       userId: nextId('user'),
       email: input.email,
       displayName: input.displayName,
+      pendingHouseholdName: input.householdName,
     };
-    return this.currentSession;
+    return { status: 'signed_in', session: this.currentSession };
   }
 
   async signIn(credentials: AuthCredentials): Promise<UserSession> {
@@ -87,6 +98,7 @@ export class FakeAuthPort implements AuthPort {
       userId: `user-for-${credentials.email}`,
       email: credentials.email,
       displayName: null,
+      pendingHouseholdName: this.pendingHouseholdNames.get(credentials.email) ?? null,
     };
     return this.currentSession;
   }
@@ -97,6 +109,20 @@ export class FakeAuthPort implements AuthPort {
 
   async requestPasswordReset(email: string): Promise<void> {
     this.resetRequests.push(email);
+  }
+
+  async startPasswordRecovery(recoveryUrl: string): Promise<void> {
+    if (recoveryUrl !== this.validRecoveryUrl) {
+      throw new ValidationError('Enlace inválido.', 'RECOVERY_LINK_INVALID');
+    }
+    this.currentSession = { userId: 'user-recovering', email: 'r@e.com', displayName: null };
+  }
+
+  async updatePassword(newPassword: string): Promise<void> {
+    if (!this.currentSession) {
+      throw new UnauthorizedError('Sin sesión de recuperación.', 'RECOVERY_SESSION_EXPIRED');
+    }
+    this.updatedPasswords.push(newPassword);
   }
 }
 
