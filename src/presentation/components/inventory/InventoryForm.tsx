@@ -13,6 +13,7 @@ import {
 } from '../../../domain/constants/pantryConstants';
 import { InventoryItemDraft } from '../../../domain/entities/InventoryItem';
 import { esAR } from '../../i18n/esAR';
+import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
 import { colors, radii, spacing, typography } from '../../theme/tokens';
 import { inventoryFormSchema, parsePresentationInput } from '../../validation/inputSchemas';
 import { Button } from '../ui/Button';
@@ -54,6 +55,7 @@ export function InventoryForm({
   isSubmitting,
   onSubmit,
 }: InventoryFormProps): React.JSX.Element {
+  const layout = useResponsiveLayout();
   const isCreateMode = initialValues === undefined;
   const [name, setName] = useState(initialValues?.name ?? '');
   const [quantityText, setQuantityText] = useState(
@@ -102,7 +104,18 @@ export function InventoryForm({
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+      contentContainerStyle={[
+        styles.container,
+        {
+          paddingHorizontal: layout.horizontalPadding,
+          paddingBottom: Math.max(layout.insets.bottom, spacing.md) + spacing.lg,
+          maxWidth: layout.contentMaxWidth,
+        },
+      ]}
+    >
       <ErrorBanner message={errorMessage} />
 
       <TextField
@@ -300,8 +313,9 @@ export function InventoryForm({
 
 const styles = StyleSheet.create({
   container: {
-    padding: spacing.lg,
-    paddingBottom: spacing.xl,
+    width: '100%',
+    alignSelf: 'center',
+    paddingTop: spacing.lg,
   },
   sectionLabel: {
     fontSize: typography.caption,

@@ -8,12 +8,14 @@ import { EmptyState } from '../../presentation/components/ui/EmptyState';
 import { ErrorBanner } from '../../presentation/components/ui/ErrorBanner';
 import { useAppContext } from '../../presentation/context/AppContext';
 import { presentErrorMessage } from '../../presentation/errors/presentError';
+import { useResponsiveLayout } from '../../presentation/hooks/useResponsiveLayout';
 import { esAR } from '../../presentation/i18n/esAR';
 import { colors, radii, spacing, typography } from '../../presentation/theme/tokens';
 
 export default function HomeScreen(): React.JSX.Element {
   const { container, session, household } = useAppContext();
   const router = useRouter();
+  const layout = useResponsiveLayout();
 
   const [totalActiveCount, setTotalActiveCount] = useState(0);
   const [expiringItems, setExpiringItems] = useState<readonly InventoryItem[]>([]);
@@ -51,7 +53,13 @@ export default function HomeScreen(): React.JSX.Element {
   return (
     <ScrollView
       style={styles.screen}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[
+        styles.content,
+        {
+          paddingHorizontal: layout.horizontalPadding,
+          maxWidth: layout.contentMaxWidth,
+        },
+      ]}
       refreshControl={<RefreshControl refreshing={isLoading} onRefresh={() => void loadSummary()} />}
     >
       <Text style={styles.greeting}>Hola{greetingName}</Text>
@@ -119,12 +127,15 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   content: {
-    padding: spacing.lg,
+    width: '100%',
+    alignSelf: 'center',
+    paddingVertical: spacing.lg,
     gap: spacing.md,
     paddingBottom: spacing.xl,
   },
   greeting: {
     fontSize: typography.title,
+    lineHeight: 30,
     fontWeight: '800',
     color: colors.textPrimary,
   },
@@ -143,6 +154,7 @@ const styles = StyleSheet.create({
     fontSize: 36,
     fontWeight: '800',
     color: colors.primary,
+    fontVariant: ['tabular-nums'],
   },
   summaryLabel: {
     fontSize: typography.caption,

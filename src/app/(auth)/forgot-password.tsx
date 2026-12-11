@@ -7,6 +7,7 @@ import { TextField } from '../../presentation/components/ui/TextField';
 import { useAppContext } from '../../presentation/context/AppContext';
 import { presentErrorMessage } from '../../presentation/errors/presentError';
 import { useBlockHardwareBack } from '../../presentation/hooks/useBlockHardwareBack';
+import { useResponsiveLayout } from '../../presentation/hooks/useResponsiveLayout';
 import { esAR } from '../../presentation/i18n/esAR';
 import { colors, radii, spacing, typography } from '../../presentation/theme/tokens';
 
@@ -14,6 +15,7 @@ export default function ForgotPasswordScreen(): React.JSX.Element {
   useBlockHardwareBack();
   const { requestPasswordReset, demoRecoveryLink } = useAppContext();
   const router = useRouter();
+  const layout = useResponsiveLayout();
   const [email, setEmail] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -37,8 +39,21 @@ export default function ForgotPasswordScreen(): React.JSX.Element {
       style={styles.flex}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <ScrollView contentContainerStyle={styles.container}>
-        <Text style={styles.title}>{esAR.auth.forgotTitle}</Text>
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={[
+          styles.container,
+          {
+            paddingHorizontal: layout.horizontalPadding,
+            paddingVertical: layout.verticalPadding,
+            justifyContent: layout.isShortHeight ? 'flex-start' : 'center',
+          },
+        ]}
+      >
+        <View style={[styles.inner, { maxWidth: layout.formMaxWidth }]}>
+          <Text style={styles.title}>{esAR.auth.forgotTitle}</Text>
         <Text style={styles.help}>{esAR.auth.forgotHelp}</Text>
 
         <ErrorBanner message={errorMessage} />
@@ -84,6 +99,7 @@ export default function ForgotPasswordScreen(): React.JSX.Element {
           onPress={() => router.replace('/(auth)/login')}
           style={styles.secondaryAction}
         />
+        </View>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -96,17 +112,21 @@ const styles = StyleSheet.create({
   },
   container: {
     flexGrow: 1,
-    justifyContent: 'center',
-    padding: spacing.xl,
+  },
+  inner: {
+    width: '100%',
+    alignSelf: 'center',
   },
   title: {
     fontSize: typography.title,
+    lineHeight: 30,
     fontWeight: '700',
     color: colors.textPrimary,
     marginBottom: spacing.sm,
   },
   help: {
     fontSize: typography.caption,
+    lineHeight: 20,
     color: colors.textSecondary,
     marginBottom: spacing.lg,
   },

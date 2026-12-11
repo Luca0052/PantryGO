@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   InAppNotificationPayload,
   subscribeToInAppNotifications,
@@ -13,6 +14,7 @@ interface InAppNotificationBannerProps {
 export function InAppNotificationBanner({
   onOpenKitchen,
 }: InAppNotificationBannerProps): React.JSX.Element | null {
+  const insets = useSafeAreaInsets();
   const [activeNotification, setActiveNotification] = useState<InAppNotificationPayload | null>(
     null,
   );
@@ -30,7 +32,7 @@ export function InAppNotificationBanner({
   return (
     <View
       accessibilityRole="alert"
-      style={styles.wrapper}
+      style={[styles.wrapper, { top: Math.max(insets.top, spacing.md) + spacing.xs }]}
       testID="in-app-notification-banner"
     >
       <View style={styles.card}>

@@ -13,7 +13,9 @@ export function ErrorBanner({ message }: ErrorBannerProps): React.JSX.Element | 
 
   return (
     <View accessibilityRole="alert" style={styles.banner}>
-      <Text style={styles.text}>{message}</Text>
+      <Text selectable style={styles.text}>
+        {message}
+      </Text>
     </View>
   );
 }
@@ -30,6 +32,7 @@ const styles = StyleSheet.create({
   text: {
     color: colors.danger,
     fontSize: typography.caption,
+    lineHeight: 20,
     fontWeight: '600',
   },
 });

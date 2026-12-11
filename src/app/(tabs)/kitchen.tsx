@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { ConsumeWithRestockResult } from '../../application/use-cases/inventory/ConsumeInventoryItemUseCase';
 import { normalizeProductName } from '../../domain/constants/commonProducts';
@@ -13,6 +13,7 @@ import { ErrorBanner } from '../../presentation/components/ui/ErrorBanner';
 import { Snackbar } from '../../presentation/components/ui/Snackbar';
 import { useAppContext } from '../../presentation/context/AppContext';
 import { presentErrorMessage } from '../../presentation/errors/presentError';
+import { useResponsiveLayout } from '../../presentation/hooks/useResponsiveLayout';
 import { esAR } from '../../presentation/i18n/esAR';
 import { colors, radii, spacing, typography } from '../../presentation/theme/tokens';
 
@@ -33,6 +34,7 @@ interface SnackbarState {
 export default function KitchenScreen(): React.JSX.Element {
   const { container, household } = useAppContext();
   const router = useRouter();
+  const layout = useResponsiveLayout();
 
   const [items, setItems] = useState<readonly InventoryItem[]>([]);
   const [essentialNames, setEssentialNames] = useState<ReadonlySet<string>>(new Set());
@@ -184,7 +186,15 @@ export default function KitchenScreen(): React.JSX.Element {
 
   return (
     <View style={styles.screen}>
-      <View style={styles.topControls}>
+      <View
+        style={[
+          styles.topControls,
+          {
+            paddingHorizontal: layout.horizontalPadding,
+            maxWidth: layout.contentMaxWidth,
+          },
+        ]}
+      >
         <TextInput
           accessibilityLabel="Buscar alimentos"
           placeholder="Buscar alimento..."
@@ -194,7 +204,12 @@ export default function KitchenScreen(): React.JSX.Element {
           style={styles.searchInput}
         />
 
-        <View style={styles.filterRow}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.filterRow}
+        >
           {LOCATION_TABS.map((loc) => {
             const active = selectedLocation === loc;
             return (
@@ -210,7 +225,7 @@ export default function KitchenScreen(): React.JSX.Element {
               </Pressable>
             );
           })}
-        </View>
+        </ScrollView>
 
         <View style={styles.quickActions}>
           <Button
@@ -234,7 +249,15 @@ export default function KitchenScreen(): React.JSX.Element {
         keyExtractor={(item) => item.id}
         refreshing={isLoading}
         onRefresh={() => void loadItems()}
-        contentContainerStyle={styles.listContent}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        contentContainerStyle={[
+          styles.listContent,
+          {
+            paddingHorizontal: layout.horizontalPadding,
+            maxWidth: layout.contentMaxWidth,
+          },
+        ]}
         ListEmptyComponent={
           <EmptyState
             title="Sin alimentos en esta vista"
@@ -279,7 +302,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   topControls: {
-    padding: spacing.lg,
+    width: '100%',
+    alignSelf: 'center',
+    paddingTop: spacing.md,
     paddingBottom: spacing.sm,
     gap: spacing.sm,
   },
@@ -295,12 +320,13 @@ const styles = StyleSheet.create({
   },
   filterRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    alignItems: 'center',
     gap: spacing.xs,
+    paddingVertical: 2,
   },
   filterChip: {
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
+    paddingVertical: 6,
     borderRadius: radii.pill,
     borderWidth: 1,
     borderColor: colors.border,
@@ -314,19 +340,23 @@ const styles = StyleSheet.create({
     fontSize: typography.small,
     fontWeight: '600',
     color: colors.textPrimary,
+    paddingHorizontal: 2,
   },
   filterTextActive: {
     color: colors.onPrimary,
   },
   quickActions: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: spacing.sm,
   },
   halfButton: {
     flex: 1,
+    minWidth: 135,
   },
   listContent: {
-    paddingHorizontal: spacing.lg,
-    paddingBottom: 80,
+    width: '100%',
+    alignSelf: 'center',
+    paddingBottom: 88,
   },
 });

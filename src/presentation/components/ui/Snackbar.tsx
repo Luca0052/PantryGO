@@ -21,7 +21,7 @@ export function Snackbar({
 
   return (
     <View accessibilityRole="alert" style={styles.container} testID="kitchen-snackbar">
-      <Text style={styles.message} numberOfLines={2}>
+      <Text style={styles.message} numberOfLines={3}>
         {message}
       </Text>
       <View style={styles.actions}>

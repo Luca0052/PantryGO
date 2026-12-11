@@ -16,6 +16,7 @@ import { ErrorBanner } from '../../presentation/components/ui/ErrorBanner';
 import { Snackbar } from '../../presentation/components/ui/Snackbar';
 import { useAppContext } from '../../presentation/context/AppContext';
 import { presentErrorMessage } from '../../presentation/errors/presentError';
+import { useResponsiveLayout } from '../../presentation/hooks/useResponsiveLayout';
 import { colors, radii, spacing, typography } from '../../presentation/theme/tokens';
 import {
   parsePresentationInput,
@@ -44,6 +45,7 @@ export default function AccountScreen(): React.JSX.Element {
     deleteHouseholdData,
   } = useAppContext();
   const router = useRouter();
+  const layout = useResponsiveLayout();
 
   const [receipts, setReceipts] = useState<readonly Receipt[]>([]);
   const [sharingOverview, setSharingOverview] = useState<HouseholdSharingOverview | null>(null);
@@ -193,13 +195,27 @@ export default function AccountScreen(): React.JSX.Element {
 
   return (
     <View style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        contentContainerStyle={[
+          styles.content,
+          {
+            paddingHorizontal: layout.horizontalPadding,
+            maxWidth: layout.contentMaxWidth,
+          },
+        ]}
+      >
         <ErrorBanner message={errorMessage} />
 
         <View style={styles.card}>
           <Text style={styles.sectionTitle}>Tu cuenta</Text>
-          <Text style={styles.meta}>Correo: {session?.email}</Text>
-          <Text style={styles.meta}>Hogar activo: {household?.name}</Text>
+          <Text selectable style={styles.meta}>
+            Correo: {session?.email}
+          </Text>
+          <Text selectable style={styles.meta}>
+            Hogar activo: {household?.name}
+          </Text>
           {isDemoMode ? (
             <Text style={styles.demoBadge}>Modo Demo local activo (datos en memoria)</Text>
           ) : null}
@@ -385,9 +401,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   content: {
-    padding: spacing.lg,
+    width: '100%',
+    alignSelf: 'center',
+    paddingVertical: spacing.md,
     gap: spacing.md,
-    paddingBottom: 80,
+    paddingBottom: 88,
   },
   card: {
     backgroundColor: colors.surface,
@@ -478,6 +496,7 @@ const styles = StyleSheet.create({
   },
   receiptActions: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: spacing.sm,
   },
 });

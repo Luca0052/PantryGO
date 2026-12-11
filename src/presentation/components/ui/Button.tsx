@@ -48,9 +48,19 @@ export function Button({
       ]}
     >
       {loading ? (
-        <ActivityIndicator color={variant === 'primary' || variant === 'danger' ? colors.onPrimary : colors.primary} />
+        <ActivityIndicator
+          color={
+            variant === 'primary' || variant === 'danger' ? colors.onPrimary : colors.primary
+          }
+        />
       ) : (
-        <Text style={[styles.label, variant === 'secondary' || variant === 'ghost' ? styles.labelDark : styles.labelLight]}>
+        <Text
+          maxFontSizeMultiplier={1.3}
+          style={[
+            styles.label,
+            variant === 'secondary' || variant === 'ghost' ? styles.labelDark : styles.labelLight,
+          ]}
+        >
           {label}
         </Text>
       )}
@@ -88,8 +98,12 @@ const styles = StyleSheet.create({
     opacity: 0.55,
   },
   label: {
+    width: '100%',
     fontSize: typography.body,
+    lineHeight: 22,
     fontWeight: '600',
+    textAlign: 'center',
+    paddingHorizontal: 2,
   },
   labelLight: {
     color: colors.onPrimary,

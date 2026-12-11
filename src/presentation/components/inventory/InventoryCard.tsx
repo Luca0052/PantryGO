@@ -157,20 +157,24 @@ const styles = StyleSheet.create({
   },
   headerRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: spacing.sm,
   },
   badgesRight: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: 6,
   },
   name: {
     fontSize: typography.subtitle,
+    lineHeight: 24,
     fontWeight: '700',
     color: colors.textPrimary,
     flex: 1,
+    minWidth: 140,
   },
   essentialChip: {
     paddingHorizontal: spacing.sm,
@@ -206,6 +210,7 @@ const styles = StyleSheet.create({
   },
   quantityRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,
@@ -214,6 +219,7 @@ const styles = StyleSheet.create({
     fontSize: typography.caption,
     color: colors.textSecondary,
     fontWeight: '600',
+    flexShrink: 1,
   },
   stepperGroup: {
     flexDirection: 'row',
@@ -265,12 +271,15 @@ const styles = StyleSheet.create({
   },
   actionsRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: spacing.sm,
     marginTop: spacing.xs,
   },
   consumeButton: {
     flex: 1,
+    minWidth: 110,
     minHeight: 42,
+    paddingHorizontal: spacing.md,
     borderRadius: radii.md,
     backgroundColor: colors.primarySoft,
     alignItems: 'center',
@@ -280,10 +289,13 @@ const styles = StyleSheet.create({
     color: colors.primary,
     fontWeight: '700',
     fontSize: typography.caption,
+    textAlign: 'center',
+    paddingHorizontal: 2,
   },
   editButton: {
-    minWidth: 96,
+    minWidth: 88,
     minHeight: 42,
+    paddingHorizontal: spacing.md,
     borderRadius: radii.md,
     borderWidth: 1,
     borderColor: colors.border,
@@ -294,5 +306,7 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     fontWeight: '600',
     fontSize: typography.caption,
+    textAlign: 'center',
+    paddingHorizontal: 2,
   },
 });

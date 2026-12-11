@@ -13,10 +13,12 @@ import { ErrorBanner } from '../../presentation/components/ui/ErrorBanner';
 import { useAppContext } from '../../presentation/context/AppContext';
 import { presentErrorMessage } from '../../presentation/errors/presentError';
 import { useBlockHardwareBack } from '../../presentation/hooks/useBlockHardwareBack';
+import { useResponsiveLayout } from '../../presentation/hooks/useResponsiveLayout';
 import { colors, spacing } from '../../presentation/theme/tokens';
 
 export default function EditInventoryScreen(): React.JSX.Element {
   useBlockHardwareBack();
+  const layout = useResponsiveLayout();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { container, household } = useAppContext();
   const router = useRouter();
@@ -107,7 +109,16 @@ export default function EditInventoryScreen(): React.JSX.Element {
             isSubmitting={isSaving}
             onSubmit={handleSave}
           />
-          <View style={styles.deleteWrapper}>
+          <View
+            style={[
+              styles.deleteWrapper,
+              {
+                paddingHorizontal: layout.horizontalPadding,
+                paddingBottom: Math.max(layout.insets.bottom, spacing.md) + spacing.md,
+                maxWidth: layout.contentMaxWidth,
+              },
+            ]}
+          >
             <Button
               label="Eliminar del inventario"
               variant="danger"
@@ -139,7 +150,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   deleteWrapper: {
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.xl,
+    width: '100%',
+    alignSelf: 'center',
+    paddingTop: spacing.xs,
   },
 });

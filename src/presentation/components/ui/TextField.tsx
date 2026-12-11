@@ -15,14 +15,21 @@ export function TextField({
 }: TextFieldProps): React.JSX.Element {
   return (
     <View style={styles.container}>
-      <Text style={styles.label}>{label}</Text>
+      <Text maxFontSizeMultiplier={1.3} style={styles.label}>
+        {label}
+      </Text>
       <TextInput
         accessibilityLabel={label}
+        maxFontSizeMultiplier={1.3}
         placeholderTextColor={colors.textSecondary}
         style={[styles.input, error ? styles.inputError : undefined, style]}
         {...rest}
       />
-      {error ? <Text style={styles.errorText}>{error}</Text> : null}
+      {error ? (
+        <Text maxFontSizeMultiplier={1.3} style={styles.errorText}>
+          {error}
+        </Text>
+      ) : null}
     </View>
   );
 }

@@ -15,6 +15,7 @@ import { TextField } from '../../presentation/components/ui/TextField';
 import { useAppContext } from '../../presentation/context/AppContext';
 import { presentErrorMessage } from '../../presentation/errors/presentError';
 import { useBlockHardwareBack } from '../../presentation/hooks/useBlockHardwareBack';
+import { useResponsiveLayout } from '../../presentation/hooks/useResponsiveLayout';
 import { esAR } from '../../presentation/i18n/esAR';
 import { colors, radii, spacing, typography } from '../../presentation/theme/tokens';
 
@@ -24,6 +25,7 @@ export default function RegisterScreen(): React.JSX.Element {
   useBlockHardwareBack();
   const { signUp, demoSampleInviteCode } = useAppContext();
   const router = useRouter();
+  const layout = useResponsiveLayout();
   const [setupMode, setSetupMode] = useState<HouseholdSetupMode>('create');
   const [displayName, setDisplayName] = useState('');
   const [householdName, setHouseholdName] = useState('Mi hogar');
@@ -57,8 +59,16 @@ export default function RegisterScreen(): React.JSX.Element {
 
   if (emailPendingConfirmation !== null) {
     return (
-      <View style={styles.confirmationScreen}>
-        <View style={styles.confirmationCard} accessibilityRole="alert">
+      <View
+        style={[
+          styles.confirmationScreen,
+          { paddingHorizontal: layout.horizontalPadding, paddingVertical: layout.verticalPadding },
+        ]}
+      >
+        <View
+          style={[styles.confirmationCard, { maxWidth: layout.formMaxWidth }]}
+          accessibilityRole="alert"
+        >
           <Text style={styles.title}>{esAR.auth.confirmEmailTitle}</Text>
           <Text style={styles.confirmationBody}>
             {esAR.auth.confirmEmailBody.replace('{email}', emailPendingConfirmation)}
@@ -74,8 +84,21 @@ export default function RegisterScreen(): React.JSX.Element {
       style={styles.flex}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <ScrollView contentContainerStyle={styles.container}>
-        <Text style={styles.title}>{esAR.auth.registerTitle}</Text>
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={[
+          styles.container,
+          {
+            paddingHorizontal: layout.horizontalPadding,
+            paddingVertical: layout.verticalPadding,
+            justifyContent: layout.isShortHeight ? 'flex-start' : 'center',
+          },
+        ]}
+      >
+        <View style={[styles.inner, { maxWidth: layout.formMaxWidth }]}>
+          <Text style={styles.title}>{esAR.auth.registerTitle}</Text>
 
         <ErrorBanner message={errorMessage} />
 
@@ -160,6 +183,7 @@ export default function RegisterScreen(): React.JSX.Element {
           onPress={() => router.replace('/(auth)/login')}
           style={styles.secondaryAction}
         />
+        </View>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -172,22 +196,27 @@ const styles = StyleSheet.create({
   },
   container: {
     flexGrow: 1,
-    justifyContent: 'center',
-    padding: spacing.xl,
+  },
+  inner: {
+    width: '100%',
+    alignSelf: 'center',
   },
   title: {
     fontSize: typography.title,
+    lineHeight: 30,
     fontWeight: '700',
     color: colors.textPrimary,
-    marginBottom: spacing.lg,
+    marginBottom: spacing.md,
   },
   modeSwitchRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: spacing.sm,
     marginBottom: spacing.md,
   },
   modeChip: {
     flex: 1,
+    minWidth: 135,
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
     borderRadius: radii.pill,
@@ -195,6 +224,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     backgroundColor: colors.surface,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   modeChipActive: {
     backgroundColor: colors.primary,
@@ -204,6 +234,8 @@ const styles = StyleSheet.create({
     fontSize: typography.caption,
     fontWeight: '600',
     color: colors.textPrimary,
+    textAlign: 'center',
+    paddingHorizontal: 2,
   },
   modeChipTextActive: {
     color: colors.onPrimary,
@@ -216,15 +248,16 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   secondaryAction: {
-    marginTop: spacing.md,
+    marginTop: spacing.sm,
   },
   confirmationScreen: {
     flex: 1,
     justifyContent: 'center',
-    padding: spacing.xl,
+    alignItems: 'center',
     backgroundColor: colors.background,
   },
   confirmationCard: {
+    width: '100%',
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
@@ -234,6 +267,7 @@ const styles = StyleSheet.create({
   },
   confirmationBody: {
     fontSize: typography.body,
+    lineHeight: 22,
     color: colors.textSecondary,
   },
 });

@@ -13,6 +13,7 @@
     },
     "android": {
       "package": "com.pantrygo.app",
+      "softwareKeyboardLayoutMode": "resize",
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.READ_MEDIA_IMAGES",

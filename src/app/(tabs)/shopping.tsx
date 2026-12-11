@@ -14,12 +14,14 @@ import { EmptyState } from '../../presentation/components/ui/EmptyState';
 import { ErrorBanner } from '../../presentation/components/ui/ErrorBanner';
 import { useAppContext } from '../../presentation/context/AppContext';
 import { presentErrorMessage } from '../../presentation/errors/presentError';
+import { useResponsiveLayout } from '../../presentation/hooks/useResponsiveLayout';
 import { esAR } from '../../presentation/i18n/esAR';
 import { colors, radii, spacing, typography } from '../../presentation/theme/tokens';
 import { parsePresentationInput, shoppingItemFormSchema } from '../../presentation/validation/inputSchemas';
 
 export default function ShoppingScreen(): React.JSX.Element {
   const { container, household } = useAppContext();
+  const layout = useResponsiveLayout();
 
   const [list, setList] = useState<ShoppingList | null>(null);
   const [items, setItems] = useState<readonly ShoppingItem[]>([]);
@@ -137,7 +139,15 @@ export default function ShoppingScreen(): React.JSX.Element {
 
   return (
     <View style={styles.screen}>
-      <View style={styles.composer}>
+      <View
+        style={[
+          styles.composer,
+          {
+            paddingHorizontal: layout.horizontalPadding,
+            maxWidth: layout.contentMaxWidth,
+          },
+        ]}
+      >
         <ErrorBanner message={errorMessage} />
         <View style={styles.inputRow}>
           <TextInput
@@ -188,7 +198,15 @@ export default function ShoppingScreen(): React.JSX.Element {
         keyExtractor={(item) => item.id}
         refreshing={isLoading}
         onRefresh={() => void loadShopping()}
-        contentContainerStyle={styles.listContent}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        contentContainerStyle={[
+          styles.listContent,
+          {
+            paddingHorizontal: layout.horizontalPadding,
+            maxWidth: layout.contentMaxWidth,
+          },
+        ]}
         ListEmptyComponent={
           <EmptyState
             title="Lista vacía"
@@ -226,11 +244,14 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   composer: {
-    padding: spacing.lg,
+    width: '100%',
+    alignSelf: 'center',
+    paddingVertical: spacing.md,
     gap: spacing.sm,
   },
   inputRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: spacing.sm,
   },
   input: {
@@ -245,9 +266,10 @@ const styles = StyleSheet.create({
   },
   nameInput: {
     flex: 1,
+    minWidth: 170,
   },
   qtyInput: {
-    width: 78,
+    width: 88,
   },
   suggestionRow: {
     flexDirection: 'row',
@@ -268,7 +290,8 @@ const styles = StyleSheet.create({
     color: colors.primary,
   },
   listContent: {
-    paddingHorizontal: spacing.lg,
+    width: '100%',
+    alignSelf: 'center',
     paddingBottom: spacing.xl,
   },
 });

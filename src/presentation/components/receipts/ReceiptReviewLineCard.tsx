@@ -202,14 +202,16 @@ const styles = StyleSheet.create({
   },
   qtyRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: spacing.sm,
   },
   qtyInput: {
-    width: 82,
+    width: 86,
   },
   unitChips: {
     flex: 1,
+    minWidth: 170,
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 6,

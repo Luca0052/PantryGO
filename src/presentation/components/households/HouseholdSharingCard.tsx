@@ -144,7 +144,7 @@ export function HouseholdSharingCard({
           <Text style={styles.subTitle}>Invitar conviviente por código (48 hs):</Text>
           {activeInvite ? (
             <>
-              <Text style={styles.inviteCodeText}>
+              <Text selectable style={styles.inviteCodeText}>
                 {formatInviteCodeForDisplay(activeInvite.code)}
               </Text>
               <Text style={styles.meta}>
@@ -271,22 +271,27 @@ const styles = StyleSheet.create({
   },
   memberRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: spacing.xs,
     paddingVertical: spacing.xs,
     borderBottomWidth: 1,
     borderBottomColor: colors.surfaceMuted,
   },
   memberInfo: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: spacing.sm,
     flex: 1,
+    minWidth: 150,
   },
   memberName: {
     fontSize: typography.caption,
     fontWeight: '600',
     color: colors.textPrimary,
+    flexShrink: 1,
   },
   roleBadge: {
     fontSize: typography.small,
@@ -325,23 +330,27 @@ const styles = StyleSheet.create({
   },
   inviteActions: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: spacing.sm,
     marginTop: spacing.xs,
   },
   flexButton: {
     flex: 1,
+    minWidth: 150,
   },
   joinBox: {
     gap: spacing.xs,
   },
   joinRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: spacing.sm,
     alignItems: 'center',
   },
   codeInput: {
     flex: 1,
+    minWidth: 150,
     minHeight: 46,
     backgroundColor: colors.background,
     borderWidth: 1,

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
 import { Button } from '../../presentation/components/ui/Button';
@@ -7,6 +7,7 @@ import { ErrorBanner } from '../../presentation/components/ui/ErrorBanner';
 import { useAppContext } from '../../presentation/context/AppContext';
 import { presentErrorMessage } from '../../presentation/errors/presentError';
 import { useBlockHardwareBack } from '../../presentation/hooks/useBlockHardwareBack';
+import { useResponsiveLayout } from '../../presentation/hooks/useResponsiveLayout';
 import { esAR } from '../../presentation/i18n/esAR';
 import { colors, radii, spacing, typography } from '../../presentation/theme/tokens';
 import { parsePresentationInput, receiptCaptureSchema } from '../../presentation/validation/inputSchemas';
@@ -28,6 +29,7 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
   useBlockHardwareBack();
   const { container, household, isDemoMode } = useAppContext();
   const router = useRouter();
+  const layout = useResponsiveLayout();
 
   const [asset, setAsset] = useState<SelectedImageAsset | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -113,7 +115,17 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
   };
 
   return (
-    <View style={styles.screen}>
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={[
+        styles.content,
+        {
+          paddingHorizontal: layout.horizontalPadding,
+          paddingBottom: Math.max(layout.insets.bottom, spacing.md) + spacing.lg,
+          maxWidth: layout.contentMaxWidth,
+        },
+      ]}
+    >
       <Text style={styles.title}>{esAR.receipts.captureTitle}</Text>
       <Text style={styles.subtitle}>
         Subí una foto clara del ticket. Vas a poder revisar y corregir cada producto antes de
@@ -142,7 +154,11 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
 
       {asset ? (
         <View style={styles.previewBox}>
-          <Image source={{ uri: asset.uri }} style={styles.previewImage} resizeMode="contain" />
+          <Image
+            source={{ uri: asset.uri }}
+            style={[styles.previewImage, { minHeight: layout.isShortHeight ? 200 : 280 }]}
+            resizeMode="contain"
+          />
           <Button
             label={isProcessing ? 'Procesando ticket...' : 'Procesar ticket'}
             loading={isProcessing}
@@ -150,7 +166,7 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
           />
         </View>
       ) : null}
-    </View>
+    </ScrollView>
   );
 }
 
@@ -158,31 +174,41 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: colors.background,
-    padding: spacing.lg,
+  },
+  content: {
+    flexGrow: 1,
+    width: '100%',
+    alignSelf: 'center',
+    paddingTop: spacing.lg,
     gap: spacing.md,
   },
   title: {
     fontSize: typography.title,
+    lineHeight: 30,
     fontWeight: '700',
     color: colors.textPrimary,
   },
   subtitle: {
     fontSize: typography.caption,
+    lineHeight: 20,
     color: colors.textSecondary,
   },
   buttonRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: spacing.sm,
   },
   flexButton: {
     flex: 1,
+    minWidth: 140,
   },
   previewBox: {
-    flex: 1,
+    flexGrow: 1,
     gap: spacing.md,
   },
   previewImage: {
-    flex: 1,
+    flexGrow: 1,
+    width: '100%',
     borderRadius: radii.lg,
     backgroundColor: colors.surfaceMuted,
   },

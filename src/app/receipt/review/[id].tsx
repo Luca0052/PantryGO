@@ -12,11 +12,13 @@ import { ErrorBanner } from '../../../presentation/components/ui/ErrorBanner';
 import { useAppContext } from '../../../presentation/context/AppContext';
 import { presentErrorMessage } from '../../../presentation/errors/presentError';
 import { useBlockHardwareBack } from '../../../presentation/hooks/useBlockHardwareBack';
+import { useResponsiveLayout } from '../../../presentation/hooks/useResponsiveLayout';
 import { esAR } from '../../../presentation/i18n/esAR';
 import { colors, radii, spacing, typography } from '../../../presentation/theme/tokens';
 
 export default function ReceiptReviewScreen(): React.JSX.Element {
   useBlockHardwareBack();
+  const layout = useResponsiveLayout();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { container, household } = useAppContext();
   const router = useRouter();
@@ -125,7 +127,19 @@ export default function ReceiptReviewScreen(): React.JSX.Element {
   const selectedCount = lines.filter((line) => line.isSelected).length;
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.screen}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+      contentContainerStyle={[
+        styles.content,
+        {
+          paddingHorizontal: layout.horizontalPadding,
+          paddingBottom: Math.max(layout.insets.bottom, spacing.md) + spacing.lg,
+          maxWidth: layout.contentMaxWidth,
+        },
+      ]}
+    >
       <Text style={styles.title}>{esAR.receipts.reviewTitle}</Text>
       {receipt?.merchant ? (
         <Text style={styles.meta}>
@@ -177,9 +191,10 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   content: {
-    padding: spacing.lg,
+    width: '100%',
+    alignSelf: 'center',
+    paddingTop: spacing.lg,
     gap: spacing.sm,
-    paddingBottom: spacing.xl,
   },
   center: {
     flex: 1,
