@@ -10,6 +10,10 @@ export interface UserSession {
    * when the household is created on the first sign-in (email confirmation flow).
    */
   readonly pendingHouseholdName?: string | null;
+  /**
+   * Optional invite code entered at signup so it can be redeemed automatically upon first sign-in.
+   */
+  readonly pendingInviteCode?: string | null;
 }
 
 export interface UserProfile {

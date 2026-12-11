@@ -6,7 +6,13 @@ import {
   ReminderPreferences,
   validateReminderPreferences,
 } from '../../domain/entities/ExpirationReminder';
-import { Household, HouseholdMember } from '../../domain/entities/Household';
+import {
+  Household,
+  HouseholdInvite,
+  HouseholdMember,
+  HouseholdMemberSummary,
+  isInviteActive,
+} from '../../domain/entities/Household';
 import { InventoryItem } from '../../domain/entities/InventoryItem';
 import {
   doesReceiptItemNeedReview,
@@ -23,7 +29,10 @@ import {
   EssentialItemsRepository,
   EssentialProductRule,
 } from '../../domain/ports/EssentialItemsRepository';
-import { HouseholdRepository } from '../../domain/ports/HouseholdRepository';
+import {
+  ActiveHouseholdPreferencePort,
+  HouseholdRepository,
+} from '../../domain/ports/HouseholdRepository';
 import {
   CreateInventoryItemInput,
   InventoryRepository,
@@ -50,14 +59,21 @@ function isoDaysFromToday(offsetDays: number): string {
 }
 
 const DEMO_USER_ID = 'demo-user-1';
+const DEMO_ROOMMATE_USER_ID = 'demo-user-2';
+const DEMO_NEIGHBOR_USER_ID = 'demo-user-3';
 const DEMO_HOUSEHOLD_ID = 'demo-household-1';
+const DEMO_SHARED_HOUSEHOLD_ID = 'demo-household-2';
 const DEMO_SHOPPING_LIST_ID = 'demo-list-1';
 export const DEMO_RECOVERY_URL = 'demo://recovery';
+export const DEMO_SAMPLE_INVITE_CODE = 'CASA-2026';
 
 export class DemoStore {
   public session: UserSession | null;
   public households: Household[];
   public members: HouseholdMember[];
+  public invites: HouseholdInvite[];
+  public displayNamesByUserId = new Map<string, string | null>();
+  public preferredHouseholdByUserId = new Map<string, string>();
   public inventory: InventoryItem[];
   public shoppingLists: ShoppingList[];
   public shoppingItems: ShoppingItem[];
@@ -78,12 +94,24 @@ export class DemoStore {
       displayName: 'Sofía (Demo)',
     };
 
+    this.displayNamesByUserId.set(DEMO_USER_ID, 'Sofía (Demo)');
+    this.displayNamesByUserId.set(DEMO_ROOMMATE_USER_ID, 'Martín (Conviviente)');
+    this.displayNamesByUserId.set(DEMO_NEIGHBOR_USER_ID, 'Lucas');
+
     this.households = [
       {
         id: DEMO_HOUSEHOLD_ID,
         name: 'Casa Palermo (Demo)',
         currency: 'ARS',
         createdBy: DEMO_USER_ID,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+      {
+        id: DEMO_SHARED_HOUSEHOLD_ID,
+        name: 'Depto Belgrano (Compartido)',
+        currency: 'ARS',
+        createdBy: DEMO_NEIGHBOR_USER_ID,
         createdAt: nowIso,
         updatedAt: nowIso,
       },
@@ -95,6 +123,32 @@ export class DemoStore {
         householdId: DEMO_HOUSEHOLD_ID,
         userId: DEMO_USER_ID,
         role: 'owner',
+        createdAt: nowIso,
+      },
+      {
+        id: 'demo-member-2',
+        householdId: DEMO_HOUSEHOLD_ID,
+        userId: DEMO_ROOMMATE_USER_ID,
+        role: 'member',
+        createdAt: nowIso,
+      },
+      {
+        id: 'demo-member-3',
+        householdId: DEMO_SHARED_HOUSEHOLD_ID,
+        userId: DEMO_NEIGHBOR_USER_ID,
+        role: 'owner',
+        createdAt: nowIso,
+      },
+    ];
+
+    this.invites = [
+      {
+        id: 'demo-invite-1',
+        householdId: DEMO_SHARED_HOUSEHOLD_ID,
+        code: 'CASA2026',
+        createdBy: DEMO_NEIGHBOR_USER_ID,
+        expiresAt: isoDaysFromToday(2) + 'T23:59:59.000Z',
+        revokedAt: null,
         createdAt: nowIso,
       },
     ];
@@ -165,6 +219,40 @@ export class DemoStore {
         status: 'active',
         idempotencyKey: null,
         createdBy: DEMO_USER_ID,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+      {
+        id: 'demo-inv-shared-1',
+        householdId: DEMO_SHARED_HOUSEHOLD_ID,
+        productId: null,
+        name: 'Helado dulce de leche',
+        quantity: 1,
+        unit: 'kg',
+        location: 'freezer',
+        purchasedAt: todayIso,
+        expirationDate: null,
+        notes: 'Cargado por Lucas',
+        status: 'active',
+        idempotencyKey: null,
+        createdBy: DEMO_NEIGHBOR_USER_ID,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+      {
+        id: 'demo-inv-shared-2',
+        householdId: DEMO_SHARED_HOUSEHOLD_ID,
+        productId: null,
+        name: 'Café molido',
+        quantity: 500,
+        unit: 'g',
+        location: 'pantry',
+        purchasedAt: todayIso,
+        expirationDate: null,
+        notes: null,
+        status: 'active',
+        idempotencyKey: null,
+        createdBy: DEMO_NEIGHBOR_USER_ID,
         createdAt: nowIso,
         updatedAt: nowIso,
       },
@@ -255,10 +343,14 @@ export class DemoAuthAdapter implements AuthPort {
   }
 
   async signUp(input: SignUpInput): Promise<SignUpOutcome> {
+    const newUserId = this.store.nextId('demo-user');
+    this.store.displayNamesByUserId.set(newUserId, input.displayName ?? input.email);
     this.store.session = {
-      userId: this.store.nextId('demo-user'),
+      userId: newUserId,
       email: input.email,
       displayName: input.displayName,
+      pendingHouseholdName: input.householdName,
+      pendingInviteCode: input.inviteCode ?? null,
     };
     return { status: 'signed_in', session: this.store.session };
   }
@@ -344,6 +436,105 @@ export class DemoHouseholdRepository implements HouseholdRepository {
       createdAt: nowIso,
     });
     return household;
+  }
+
+  async listMembers(householdId: string): Promise<readonly HouseholdMemberSummary[]> {
+    return this.store.members
+      .filter((m) => m.householdId === householdId)
+      .map((m) => ({
+        userId: m.userId,
+        displayName: this.store.displayNamesByUserId.get(m.userId) ?? null,
+        role: m.role,
+        joinedAt: m.createdAt,
+      }));
+  }
+
+  async removeMember(householdId: string, targetUserId: string): Promise<void> {
+    this.store.members = this.store.members.filter(
+      (m) => !(m.householdId === householdId && m.userId === targetUserId),
+    );
+  }
+
+  async getActiveInvite(householdId: string): Promise<HouseholdInvite | null> {
+    const nowIso = new Date().toISOString();
+    return (
+      this.store.invites.find(
+        (inv) => inv.householdId === householdId && isInviteActive(inv, nowIso),
+      ) ?? null
+    );
+  }
+
+  async createInvite(
+    householdId: string,
+    createdBy: string,
+    code: string,
+    expiresAtIso: string,
+  ): Promise<HouseholdInvite> {
+    const created: HouseholdInvite = {
+      id: this.store.nextId('demo-inv-code'),
+      householdId,
+      code,
+      createdBy,
+      expiresAt: expiresAtIso,
+      revokedAt: null,
+      createdAt: new Date().toISOString(),
+    };
+    this.store.invites = [created, ...this.store.invites];
+    return created;
+  }
+
+  async revokeInvite(householdId: string, inviteId: string): Promise<void> {
+    const nowIso = new Date().toISOString();
+    this.store.invites = this.store.invites.map((inv) =>
+      inv.id === inviteId && inv.householdId === householdId
+        ? { ...inv, revokedAt: nowIso }
+        : inv,
+    );
+  }
+
+  async redeemInviteCode(normalizedCode: string, userId: string): Promise<Household> {
+    const nowIso = new Date().toISOString();
+    const invite = this.store.invites.find(
+      (inv) => inv.code === normalizedCode && isInviteActive(inv, nowIso),
+    );
+    if (!invite) {
+      throw new ValidationError(
+        'El código de invitación venció, fue revocado o no existe.',
+        'INVALID_OR_EXPIRED_INVITE',
+      );
+    }
+
+    const household = this.store.households.find((h) => h.id === invite.householdId);
+    if (!household) {
+      throw new ValidationError('No encontramos el hogar asociado al código.', 'HOUSEHOLD_NOT_FOUND');
+    }
+
+    const alreadyMember = this.store.members.some(
+      (m) => m.householdId === household.id && m.userId === userId,
+    );
+    if (!alreadyMember) {
+      this.store.members.push({
+        id: this.store.nextId('demo-hm'),
+        householdId: household.id,
+        userId,
+        role: 'member',
+        createdAt: nowIso,
+      });
+    }
+
+    return household;
+  }
+}
+
+export class DemoActiveHouseholdPreferenceAdapter implements ActiveHouseholdPreferencePort {
+  constructor(private readonly store: DemoStore) {}
+
+  async getPreferredHouseholdId(userId: string): Promise<string | null> {
+    return this.store.preferredHouseholdByUserId.get(userId) ?? null;
+  }
+
+  async setPreferredHouseholdId(userId: string, householdId: string): Promise<void> {
+    this.store.preferredHouseholdByUserId.set(userId, householdId);
   }
 }
 

@@ -3,6 +3,7 @@ import { ManageSessionUseCase } from '../../application/use-cases/auth/ManageSes
 import { ResetPasswordUseCase } from '../../application/use-cases/auth/ResetPasswordUseCase';
 import { SignInUseCase } from '../../application/use-cases/auth/SignInUseCase';
 import { SignUpAndCreateHouseholdUseCase } from '../../application/use-cases/auth/SignUpAndCreateHouseholdUseCase';
+import { ManageHouseholdSharingUseCase } from '../../application/use-cases/households/ManageHouseholdSharingUseCase';
 import { AddInventoryItemUseCase } from '../../application/use-cases/inventory/AddInventoryItemUseCase';
 import { ConsumeInventoryItemUseCase } from '../../application/use-cases/inventory/ConsumeInventoryItemUseCase';
 import { ListInventoryUseCase } from '../../application/use-cases/inventory/ListInventoryUseCase';
@@ -19,7 +20,10 @@ import { ManageShoppingItemUseCase } from '../../application/use-cases/shopping/
 import { AccountDataPort } from '../../domain/ports/AccountDataPort';
 import { AuthPort } from '../../domain/ports/AuthPort';
 import { EssentialItemsRepository } from '../../domain/ports/EssentialItemsRepository';
-import { HouseholdRepository } from '../../domain/ports/HouseholdRepository';
+import {
+  ActiveHouseholdPreferencePort,
+  HouseholdRepository,
+} from '../../domain/ports/HouseholdRepository';
 import { InventoryRepository } from '../../domain/ports/InventoryRepository';
 import { LoggerPort } from '../../domain/ports/LoggerPort';
 import {
@@ -33,6 +37,7 @@ import { ShoppingRepository } from '../../domain/ports/ShoppingRepository';
 import { AppEnvConfig, createDemoEnvConfig, parseClientEnv } from '../config/env';
 import {
   DemoAccountDataAdapter,
+  DemoActiveHouseholdPreferenceAdapter,
   DemoAuthAdapter,
   DemoEssentialItemsRepository,
   DemoHouseholdRepository,
@@ -45,15 +50,16 @@ import {
   DemoShoppingRepository,
   DemoStore,
 } from '../demo/DemoAdapters';
+import { LocalActiveHouseholdPreferenceAdapter } from '../households/LocalActiveHouseholdPreferenceAdapter';
 import { StructuredLogger } from '../logging/StructuredLogger';
 import { ExpoNotificationSchedulerAdapter } from '../notifications/ExpoNotificationSchedulerAdapter';
 import { LocalReminderPreferencesRepository } from '../notifications/LocalReminderPreferencesRepository';
 import { EdgeFunctionReceiptParserAdapter } from '../receipts/EdgeFunctionReceiptParserAdapter';
 import { StubReceiptParserAdapter } from '../receipts/StubReceiptParserAdapter';
+import { buildAuthRedirectUrls } from '../supabase/redirectUrls';
 import { SupabaseAccountDataAdapter } from '../supabase/SupabaseAccountDataAdapter';
 import { SupabaseAuthAdapter } from '../supabase/SupabaseAuthAdapter';
 import { createSupabaseClient } from '../supabase/supabaseClient';
-import { buildAuthRedirectUrls } from '../supabase/redirectUrls';
 import { SupabaseEssentialItemsRepository } from '../supabase/SupabaseEssentialItemsRepository';
 import { SupabaseHouseholdRepository } from '../supabase/SupabaseHouseholdRepository';
 import { SupabaseInventoryRepository } from '../supabase/SupabaseInventoryRepository';
@@ -68,6 +74,7 @@ export interface AppContainer {
   readonly signIn: SignInUseCase;
   readonly manageSession: ManageSessionUseCase;
   readonly resetPassword: ResetPasswordUseCase;
+  readonly manageHouseholdSharing: ManageHouseholdSharingUseCase;
   readonly listInventory: ListInventoryUseCase;
   readonly addInventoryItem: AddInventoryItemUseCase;
   readonly updateInventoryItem: UpdateInventoryItemUseCase;
@@ -88,6 +95,7 @@ interface PortDependencies {
   readonly logger: LoggerPort;
   readonly authPort: AuthPort;
   readonly householdRepository: HouseholdRepository;
+  readonly activeHouseholdPreferencePort: ActiveHouseholdPreferencePort;
   readonly inventoryRepository: InventoryRepository;
   readonly essentialItemsRepository: EssentialItemsRepository;
   readonly shoppingRepository: ShoppingRepository;
@@ -130,16 +138,29 @@ function wireUseCases(deps: PortDependencies): AppContainer {
       deps.authPort,
       deps.householdRepository,
       deps.logger,
+      deps.activeHouseholdPreferencePort,
     ),
-    signIn: new SignInUseCase(deps.authPort, deps.householdRepository, deps.logger),
+    signIn: new SignInUseCase(
+      deps.authPort,
+      deps.householdRepository,
+      deps.logger,
+      deps.activeHouseholdPreferencePort,
+    ),
     manageSession: new ManageSessionUseCase(
       deps.authPort,
       deps.householdRepository,
       deps.accountDataPort,
       guard,
       deps.logger,
+      deps.activeHouseholdPreferencePort,
     ),
     resetPassword: new ResetPasswordUseCase(deps.authPort, deps.logger),
+    manageHouseholdSharing: new ManageHouseholdSharingUseCase(
+      deps.householdRepository,
+      guard,
+      deps.logger,
+      deps.activeHouseholdPreferencePort,
+    ),
     listInventory: new ListInventoryUseCase(deps.inventoryRepository, guard),
     addInventoryItem: new AddInventoryItemUseCase(
       deps.inventoryRepository,
@@ -215,6 +236,7 @@ export function createDemoAppContainer(
     logger,
     authPort: new DemoAuthAdapter(store),
     householdRepository: new DemoHouseholdRepository(store),
+    activeHouseholdPreferencePort: new DemoActiveHouseholdPreferenceAdapter(store),
     inventoryRepository: new DemoInventoryRepository(store),
     essentialItemsRepository: new DemoEssentialItemsRepository(store),
     shoppingRepository: new DemoShoppingRepository(store),
@@ -243,6 +265,7 @@ export function createAppContainer(env: AppEnvConfig = parseClientEnv()): AppCon
     logger,
     authPort: new SupabaseAuthAdapter(supabase, buildAuthRedirectUrls()),
     householdRepository: new SupabaseHouseholdRepository(supabase),
+    activeHouseholdPreferencePort: new LocalActiveHouseholdPreferenceAdapter(),
     inventoryRepository: new SupabaseInventoryRepository(supabase),
     essentialItemsRepository: new SupabaseEssentialItemsRepository(supabase),
     shoppingRepository: new SupabaseShoppingRepository(supabase),

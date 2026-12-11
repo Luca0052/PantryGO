@@ -1,5 +1,13 @@
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useRouter } from 'expo-router';
 import { Button } from '../../presentation/components/ui/Button';
 import { ErrorBanner } from '../../presentation/components/ui/ErrorBanner';
@@ -9,11 +17,15 @@ import { presentErrorMessage } from '../../presentation/errors/presentError';
 import { esAR } from '../../presentation/i18n/esAR';
 import { colors, radii, spacing, typography } from '../../presentation/theme/tokens';
 
+type HouseholdSetupMode = 'create' | 'join';
+
 export default function RegisterScreen(): React.JSX.Element {
-  const { signUp } = useAppContext();
+  const { signUp, demoSampleInviteCode } = useAppContext();
   const router = useRouter();
+  const [setupMode, setSetupMode] = useState<HouseholdSetupMode>('create');
   const [displayName, setDisplayName] = useState('');
   const [householdName, setHouseholdName] = useState('Mi hogar');
+  const [inviteCode, setInviteCode] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -24,7 +36,13 @@ export default function RegisterScreen(): React.JSX.Element {
     setErrorMessage(null);
     setIsSubmitting(true);
     try {
-      const feedback = await signUp({ email, password, displayName, householdName });
+      const feedback = await signUp({
+        email,
+        password,
+        displayName,
+        householdName,
+        inviteCode: setupMode === 'join' ? inviteCode : null,
+      });
       if (feedback.status === 'confirmation_required') {
         setEmailPendingConfirmation(feedback.email);
       }
@@ -66,12 +84,50 @@ export default function RegisterScreen(): React.JSX.Element {
           onChangeText={setDisplayName}
         />
 
-        <TextField
-          label={esAR.auth.householdNameLabel}
-          placeholder="Ej. Casa Palermo"
-          value={householdName}
-          onChangeText={setHouseholdName}
-        />
+        <View style={styles.modeSwitchRow}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setSetupMode('create')}
+            style={[styles.modeChip, setupMode === 'create' && styles.modeChipActive]}
+          >
+            <Text style={[styles.modeChipText, setupMode === 'create' && styles.modeChipTextActive]}>
+              Crear hogar nuevo
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setSetupMode('join')}
+            style={[styles.modeChip, setupMode === 'join' && styles.modeChipActive]}
+          >
+            <Text style={[styles.modeChipText, setupMode === 'join' && styles.modeChipTextActive]}>
+              Tengo un código
+            </Text>
+          </Pressable>
+        </View>
+
+        {setupMode === 'create' ? (
+          <TextField
+            label={esAR.auth.householdNameLabel}
+            placeholder="Ej. Casa Palermo"
+            value={householdName}
+            onChangeText={setHouseholdName}
+          />
+        ) : (
+          <View>
+            <TextField
+              label="Código de invitación *"
+              autoCapitalize="characters"
+              placeholder="Ej. K7M9-P4X2"
+              value={inviteCode}
+              onChangeText={setInviteCode}
+            />
+            {demoSampleInviteCode ? (
+              <Text style={styles.demoHint}>
+                Código de prueba en Modo Demo: {demoSampleInviteCode}
+              </Text>
+            ) : null}
+          </View>
+        )}
 
         <TextField
           label={esAR.auth.emailLabel}
@@ -91,7 +147,7 @@ export default function RegisterScreen(): React.JSX.Element {
         />
 
         <Button
-          label={esAR.auth.registerAction}
+          label={setupMode === 'join' ? 'Crear cuenta y unirme' : esAR.auth.registerAction}
           loading={isSubmitting}
           onPress={() => void handleRegister()}
         />
@@ -122,6 +178,40 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.textPrimary,
     marginBottom: spacing.lg,
+  },
+  modeSwitchRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    marginBottom: spacing.md,
+  },
+  modeChip: {
+    flex: 1,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+  },
+  modeChipActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  modeChipText: {
+    fontSize: typography.caption,
+    fontWeight: '600',
+    color: colors.textPrimary,
+  },
+  modeChipTextActive: {
+    color: colors.onPrimary,
+  },
+  demoHint: {
+    fontSize: typography.small,
+    color: colors.primary,
+    fontWeight: '600',
+    marginTop: -spacing.xs,
+    marginBottom: spacing.md,
   },
   secondaryAction: {
     marginTop: spacing.md,

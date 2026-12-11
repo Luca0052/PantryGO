@@ -1,11 +1,15 @@
-import { Household, resolveInitialHouseholdName } from '../../../domain/entities/Household';
+import { Household } from '../../../domain/entities/Household';
 import { isPlausibleEmail, UserSession } from '../../../domain/entities/User';
-import { ForbiddenError, ValidationError } from '../../../domain/errors/AppError';
+import { ForbiddenError, NotFoundError, ValidationError } from '../../../domain/errors/AppError';
 import { AccountDataPort } from '../../../domain/ports/AccountDataPort';
 import { AuthPort } from '../../../domain/ports/AuthPort';
-import { HouseholdRepository } from '../../../domain/ports/HouseholdRepository';
+import {
+  ActiveHouseholdPreferencePort,
+  HouseholdRepository,
+} from '../../../domain/ports/HouseholdRepository';
 import { LoggerPort } from '../../../domain/ports/LoggerPort';
 import { HouseholdAccessGuard } from '../../services/HouseholdAccessGuard';
+import { resolveActiveHouseholdForSession } from '../../services/HouseholdResolver';
 
 export interface CurrentSessionContext {
   readonly session: UserSession;
@@ -19,6 +23,7 @@ export class ManageSessionUseCase {
     private readonly accountDataPort: AccountDataPort,
     private readonly guard: HouseholdAccessGuard,
     private readonly logger: LoggerPort,
+    private readonly preferencePort?: ActiveHouseholdPreferencePort,
   ) {}
 
   async getCurrentContext(): Promise<CurrentSessionContext | null> {
@@ -27,15 +32,36 @@ export class ManageSessionUseCase {
       return null;
     }
 
-    let household = await this.householdRepository.getPrimaryHouseholdForUser(session.userId);
-    if (!household) {
-      household = await this.householdRepository.createHouseholdWithOwner(
-        resolveInitialHouseholdName(session.pendingHouseholdName),
-        session.userId,
-      );
-    }
+    const household = await resolveActiveHouseholdForSession(
+      session,
+      this.householdRepository,
+      this.logger,
+      this.preferencePort,
+    );
 
     return { session, household };
+  }
+
+  async listMyHouseholds(): Promise<readonly Household[]> {
+    const session = await this.guard.requireSession();
+    return this.householdRepository.listHouseholdsForUser(session.userId);
+  }
+
+  async switchActiveHousehold(householdId: string): Promise<Household> {
+    const { session } = await this.guard.requireMembership(householdId);
+    const households = await this.householdRepository.listHouseholdsForUser(session.userId);
+    const target = households.find((h) => h.id === householdId);
+    if (!target) {
+      throw new NotFoundError('No encontramos el hogar seleccionado.', 'HOUSEHOLD_NOT_FOUND');
+    }
+
+    await this.preferencePort?.setPreferredHouseholdId(session.userId, target.id);
+    this.logger.info('Switched active household', {
+      action: 'switch_active_household',
+      entity: 'household',
+      entityId: target.id,
+    });
+    return target;
   }
 
   async signOut(): Promise<void> {

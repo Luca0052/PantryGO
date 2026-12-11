@@ -39,6 +39,12 @@ export const MAX_NOTES_LENGTH = 500;
 export const MIN_PASSWORD_LENGTH = 8;
 export const DEFAULT_HOUSEHOLD_NAME = 'Mi hogar';
 
+export const INVITE_CODE_TTL_HOURS = 48;
+export const INVITE_CODE_LENGTH = 8;
+export const INVITE_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+export const MIN_INVITE_CODE_LENGTH = 6;
+export const MAX_INVITE_CODE_LENGTH = 16;
+
 export const DEFAULT_REMINDER_DAYS_BEFORE = 3;
 export const MIN_REMINDER_DAYS_BEFORE = 1;
 export const MAX_REMINDER_DAYS_BEFORE = 7;

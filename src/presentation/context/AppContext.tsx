@@ -6,10 +6,14 @@ import {
   createAppContainer,
   createDemoAppContainer,
 } from '../../infrastructure/container/AppContainer';
-import { DEMO_RECOVERY_URL } from '../../infrastructure/demo/DemoAdapters';
+import {
+  DEMO_RECOVERY_URL,
+  DEMO_SAMPLE_INVITE_CODE,
+} from '../../infrastructure/demo/DemoAdapters';
 import { presentErrorMessage } from '../errors/presentError';
 import {
   forgotPasswordInputSchema,
+  inviteCodeInputSchema,
   parsePresentationInput,
   resetPasswordInputSchema,
   signInInputSchema,
@@ -27,6 +31,7 @@ interface AppContextValue {
   readonly isInitializing: boolean;
   readonly isDemoMode: boolean;
   readonly demoRecoveryLink: string | null;
+  readonly demoSampleInviteCode: string | null;
   readonly configError: string | null;
   enableDemoMode(): void;
   signIn(rawEmail: string, rawPassword: string): Promise<void>;
@@ -35,8 +40,12 @@ interface AppContextValue {
     password: string;
     displayName: string;
     householdName: string;
+    inviteCode?: string | null;
   }): Promise<SignUpFeedback>;
   signOut(): Promise<void>;
+  switchHousehold(householdId: string): Promise<void>;
+  joinHouseholdByCode(rawCode: string): Promise<Household>;
+  leaveCurrentHousehold(): Promise<Household>;
   requestPasswordReset(rawEmail: string): Promise<void>;
   beginPasswordRecovery(recoveryUrl: string | null): Promise<void>;
   completePasswordReset(newPassword: string, confirmation: string): Promise<void>;
@@ -119,6 +128,7 @@ export function AppProvider({ children }: { readonly children: React.ReactNode }
       password: string;
       displayName: string;
       householdName: string;
+      inviteCode?: string | null;
     }): Promise<SignUpFeedback> => {
       const validated = parsePresentationInput(signUpInputSchema, input);
       const result = await requireContainer().signUpAndCreateHousehold.execute(validated);
@@ -138,6 +148,35 @@ export function AppProvider({ children }: { readonly children: React.ReactNode }
     setSession(null);
     setHousehold(null);
   }, [container]);
+
+  const switchHousehold = useCallback(
+    async (householdId: string) => {
+      const target = await requireContainer().manageSession.switchActiveHousehold(householdId);
+      setHousehold(target);
+    },
+    [requireContainer],
+  );
+
+  const joinHouseholdByCode = useCallback(
+    async (rawCode: string): Promise<Household> => {
+      const normalized = parsePresentationInput(inviteCodeInputSchema, rawCode);
+      const joined = await requireContainer().manageHouseholdSharing.joinByInviteCode(normalized);
+      setHousehold(joined);
+      return joined;
+    },
+    [requireContainer],
+  );
+
+  const leaveCurrentHousehold = useCallback(async (): Promise<Household> => {
+    if (!household) {
+      throw new Error('No hay hogar activo seleccionado.');
+    }
+    const nextHousehold = await requireContainer().manageHouseholdSharing.leaveHousehold(
+      household.id,
+    );
+    setHousehold(nextHousehold);
+    return nextHousehold;
+  }, [requireContainer, household]);
 
   const requestPasswordReset = useCallback(
     async (rawEmail: string) => {
@@ -176,19 +215,25 @@ export function AppProvider({ children }: { readonly children: React.ReactNode }
     setHousehold(null);
   }, [container, household]);
 
+  const isDemoMode = container?.env.demoMode ?? false;
+
   const value = useMemo<AppContextValue>(
     () => ({
       container,
       session,
       household,
       isInitializing,
-      isDemoMode: container?.env.demoMode ?? false,
-      demoRecoveryLink: container?.env.demoMode ? DEMO_RECOVERY_URL : null,
+      isDemoMode,
+      demoRecoveryLink: isDemoMode ? DEMO_RECOVERY_URL : null,
+      demoSampleInviteCode: isDemoMode ? DEMO_SAMPLE_INVITE_CODE : null,
       configError,
       enableDemoMode,
       signIn,
       signUp,
       signOut,
+      switchHousehold,
+      joinHouseholdByCode,
+      leaveCurrentHousehold,
       requestPasswordReset,
       beginPasswordRecovery,
       completePasswordReset,
@@ -200,11 +245,15 @@ export function AppProvider({ children }: { readonly children: React.ReactNode }
       session,
       household,
       isInitializing,
+      isDemoMode,
       configError,
       enableDemoMode,
       signIn,
       signUp,
       signOut,
+      switchHousehold,
+      joinHouseholdByCode,
+      leaveCurrentHousehold,
       requestPasswordReset,
       beginPasswordRecovery,
       completePasswordReset,

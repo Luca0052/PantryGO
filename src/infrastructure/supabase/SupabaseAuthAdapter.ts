@@ -35,6 +35,7 @@ function mapUserToSession(user: User): UserSession {
     email: user.email ?? '',
     displayName: readMetadataString(user, 'display_name'),
     pendingHouseholdName: readMetadataString(user, 'household_name'),
+    pendingInviteCode: readMetadataString(user, 'invite_code'),
   };
 }
 
@@ -69,6 +70,7 @@ export class SupabaseAuthAdapter implements AuthPort {
         data: {
           display_name: input.displayName,
           household_name: input.householdName,
+          ...(input.inviteCode ? { invite_code: input.inviteCode } : {}),
         },
       },
     });

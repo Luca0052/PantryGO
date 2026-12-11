@@ -1,5 +1,7 @@
+import { DEFAULT_HOUSEHOLD_NAME } from '../../../domain/constants/pantryConstants';
 import {
   Household,
+  normalizeInviteCode,
   validateHouseholdName,
 } from '../../../domain/entities/Household';
 import {
@@ -9,7 +11,10 @@ import {
 } from '../../../domain/entities/User';
 import { ValidationError } from '../../../domain/errors/AppError';
 import { AuthPort } from '../../../domain/ports/AuthPort';
-import { HouseholdRepository } from '../../../domain/ports/HouseholdRepository';
+import {
+  ActiveHouseholdPreferencePort,
+  HouseholdRepository,
+} from '../../../domain/ports/HouseholdRepository';
 import { LoggerPort } from '../../../domain/ports/LoggerPort';
 
 export interface SignUpAndCreateHouseholdInput {
@@ -17,6 +22,7 @@ export interface SignUpAndCreateHouseholdInput {
   readonly password: string;
   readonly displayName: string | null;
   readonly householdName: string;
+  readonly inviteCode?: string | null;
 }
 
 export interface AuthHouseholdResult {
@@ -33,6 +39,7 @@ export class SignUpAndCreateHouseholdUseCase {
     private readonly authPort: AuthPort,
     private readonly householdRepository: HouseholdRepository,
     private readonly logger: LoggerPort,
+    private readonly preferencePort?: ActiveHouseholdPreferencePort,
   ) {}
 
   async execute(input: SignUpAndCreateHouseholdInput): Promise<SignUpAndCreateHouseholdResult> {
@@ -42,7 +49,13 @@ export class SignUpAndCreateHouseholdUseCase {
     }
     validateNewPassword(input.password);
 
-    const validatedHouseholdName = validateHouseholdName(input.householdName);
+    const rawInvite = input.inviteCode?.trim() ?? '';
+    const normalizedInviteCode = rawInvite.length > 0 ? normalizeInviteCode(rawInvite) : null;
+    const validatedHouseholdName =
+      normalizedInviteCode !== null
+        ? input.householdName.trim() || DEFAULT_HOUSEHOLD_NAME
+        : validateHouseholdName(input.householdName);
+
     const trimmedDisplayName = input.displayName?.trim() ?? null;
 
     const outcome = await this.authPort.signUp({
@@ -50,24 +63,30 @@ export class SignUpAndCreateHouseholdUseCase {
       password: input.password,
       displayName: trimmedDisplayName && trimmedDisplayName.length > 0 ? trimmedDisplayName : null,
       householdName: validatedHouseholdName,
+      inviteCode: normalizedInviteCode,
     });
 
     if (outcome.status === 'confirmation_required') {
-      // No session yet: the household is created on the first sign-in, using the name stored
-      // in the account metadata (see resolveInitialHouseholdName).
       this.logger.info('User registered, email confirmation pending', {
         action: 'sign_up_confirmation_required',
       });
       return { status: 'confirmation_required', email: outcome.email };
     }
 
-    const household = await this.householdRepository.createHouseholdWithOwner(
-      validatedHouseholdName,
-      outcome.session.userId,
-    );
+    const household = normalizedInviteCode
+      ? await this.householdRepository.redeemInviteCode(
+          normalizedInviteCode,
+          outcome.session.userId,
+        )
+      : await this.householdRepository.createHouseholdWithOwner(
+          validatedHouseholdName,
+          outcome.session.userId,
+        );
 
-    this.logger.info('User registered and initial household created', {
-      action: 'sign_up_and_create_household',
+    await this.preferencePort?.setPreferredHouseholdId(outcome.session.userId, household.id);
+
+    this.logger.info('User registered and household initialized', {
+      action: normalizedInviteCode ? 'sign_up_and_join_household' : 'sign_up_and_create_household',
       entity: 'household',
       entityId: household.id,
     });

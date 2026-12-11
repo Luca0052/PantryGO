@@ -47,6 +47,7 @@ Ideal para inspeccionar y probar la interfaz desde tu PC en segundos, con datos 
 2. Aplicá las migraciones SQL en orden en el **SQL Editor** de tu proyecto Supabase:
    - `supabase/migrations/0001_initial_schema.sql`
    - `supabase/migrations/0002_household_essentials.sql`
+   - `supabase/migrations/0003_household_sharing.sql`
 3. En **Authentication → URL Configuration → Redirect URLs** de Supabase, agregá las rutas de retorno para confirmación de correo y recuperación de contraseña:
    - `pantrygo://login`
    - `pantrygo://reset-password`

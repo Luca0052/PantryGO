@@ -65,5 +65,15 @@ describe('Demo mode container integration', () => {
     expect(reminderSettings.upcomingDigestCount).toBeGreaterThan(0);
     expect(preview.isSampleFallback).toBe(false);
     expect(preview.digest.body).toContain('Yogur firme vainilla');
+
+    // Shared household demo flow: join "Depto Belgrano (Compartido)" using CASA-2026
+    const sharingBefore = await container.manageHouseholdSharing.getSharingOverview(householdId);
+    expect(sharingBefore.members).toHaveLength(2);
+    const joinedHousehold = await container.manageHouseholdSharing.joinByInviteCode('CASA-2026');
+    expect(joinedHousehold.name).toBe('Depto Belgrano (Compartido)');
+    const sharedInventory = await container.listInventory.execute({
+      householdId: joinedHousehold.id,
+    });
+    expect(sharedInventory.totalActiveCount).toBe(2);
   });
 });

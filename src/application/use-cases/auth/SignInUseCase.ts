@@ -1,8 +1,11 @@
-import { resolveInitialHouseholdName } from '../../../domain/entities/Household';
 import { ValidationError } from '../../../domain/errors/AppError';
 import { AuthPort } from '../../../domain/ports/AuthPort';
-import { HouseholdRepository } from '../../../domain/ports/HouseholdRepository';
+import {
+  ActiveHouseholdPreferencePort,
+  HouseholdRepository,
+} from '../../../domain/ports/HouseholdRepository';
 import { LoggerPort } from '../../../domain/ports/LoggerPort';
+import { resolveActiveHouseholdForSession } from '../../services/HouseholdResolver';
 import { AuthHouseholdResult } from './SignUpAndCreateHouseholdUseCase';
 
 export interface SignInInput {
@@ -15,6 +18,7 @@ export class SignInUseCase {
     private readonly authPort: AuthPort,
     private readonly householdRepository: HouseholdRepository,
     private readonly logger: LoggerPort,
+    private readonly preferencePort?: ActiveHouseholdPreferencePort,
   ) {}
 
   async execute(input: SignInInput): Promise<AuthHouseholdResult> {
@@ -24,14 +28,12 @@ export class SignInUseCase {
     }
 
     const session = await this.authPort.signIn({ email, password: input.password });
-    let household = await this.householdRepository.getPrimaryHouseholdForUser(session.userId);
-
-    if (!household) {
-      household = await this.householdRepository.createHouseholdWithOwner(
-        resolveInitialHouseholdName(session.pendingHouseholdName),
-        session.userId,
-      );
-    }
+    const household = await resolveActiveHouseholdForSession(
+      session,
+      this.householdRepository,
+      this.logger,
+      this.preferencePort,
+    );
 
     this.logger.info('User signed in', {
       action: 'sign_in',

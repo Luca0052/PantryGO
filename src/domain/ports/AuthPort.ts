@@ -8,6 +8,7 @@ export interface AuthCredentials {
 export interface SignUpInput extends AuthCredentials {
   readonly displayName: string | null;
   readonly householdName: string;
+  readonly inviteCode?: string | null;
 }
 
 export type SignUpOutcome =

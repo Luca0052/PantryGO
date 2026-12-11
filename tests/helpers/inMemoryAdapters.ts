@@ -9,7 +9,13 @@ import {
   ReminderPreferences,
   validateReminderPreferences,
 } from '../../src/domain/entities/ExpirationReminder';
-import { Household, HouseholdMember } from '../../src/domain/entities/Household';
+import {
+  Household,
+  HouseholdInvite,
+  HouseholdMember,
+  HouseholdMemberSummary,
+  isInviteActive,
+} from '../../src/domain/entities/Household';
 import { InventoryItem } from '../../src/domain/entities/InventoryItem';
 import { Receipt, ReceiptItem } from '../../src/domain/entities/Receipt';
 import { ShoppingItem, ShoppingList } from '../../src/domain/entities/ShoppingList';
@@ -21,7 +27,10 @@ import {
   EssentialItemsRepository,
   EssentialProductRule,
 } from '../../src/domain/ports/EssentialItemsRepository';
-import { HouseholdRepository } from '../../src/domain/ports/HouseholdRepository';
+import {
+  ActiveHouseholdPreferencePort,
+  HouseholdRepository,
+} from '../../src/domain/ports/HouseholdRepository';
 import {
   CreateInventoryItemInput,
   InventoryRepository,
@@ -74,6 +83,7 @@ export class FakeAuthPort implements AuthPort {
   public readonly validRecoveryUrl =
     'pantrygo://reset-password#access_token=access&refresh_token=refresh&type=recovery';
   private readonly pendingHouseholdNames = new Map<string, string>();
+  private readonly pendingInviteCodes = new Map<string, string | null>();
 
   async getCurrentSession(): Promise<UserSession | null> {
     return this.currentSession;
@@ -81,6 +91,7 @@ export class FakeAuthPort implements AuthPort {
 
   async signUp(input: SignUpInput): Promise<SignUpOutcome> {
     this.pendingHouseholdNames.set(input.email, input.householdName);
+    this.pendingInviteCodes.set(input.email, input.inviteCode ?? null);
     if (this.requireEmailConfirmation) {
       return { status: 'confirmation_required', email: input.email };
     }
@@ -89,6 +100,7 @@ export class FakeAuthPort implements AuthPort {
       email: input.email,
       displayName: input.displayName,
       pendingHouseholdName: input.householdName,
+      pendingInviteCode: input.inviteCode ?? null,
     };
     return { status: 'signed_in', session: this.currentSession };
   }
@@ -99,6 +111,7 @@ export class FakeAuthPort implements AuthPort {
       email: credentials.email,
       displayName: null,
       pendingHouseholdName: this.pendingHouseholdNames.get(credentials.email) ?? null,
+      pendingInviteCode: this.pendingInviteCodes.get(credentials.email) ?? null,
     };
     return this.currentSession;
   }
@@ -129,6 +142,8 @@ export class FakeAuthPort implements AuthPort {
 export class InMemoryHouseholdRepository implements HouseholdRepository {
   public households: Household[] = [];
   public members: HouseholdMember[] = [];
+  public invites: HouseholdInvite[] = [];
+  public displayNames = new Map<string, string | null>();
 
   seedMembership(householdId: string, userId: string, role: HouseholdRole = 'owner'): void {
     const now = '2026-12-10T10:00:00.000Z';
@@ -186,6 +201,99 @@ export class InMemoryHouseholdRepository implements HouseholdRepository {
       createdAt: now,
     });
     return household;
+  }
+
+  async listMembers(householdId: string): Promise<readonly HouseholdMemberSummary[]> {
+    return this.members
+      .filter((m) => m.householdId === householdId)
+      .map((m) => ({
+        userId: m.userId,
+        displayName: this.displayNames.get(m.userId) ?? null,
+        role: m.role,
+        joinedAt: m.createdAt,
+      }));
+  }
+
+  async removeMember(householdId: string, targetUserId: string): Promise<void> {
+    this.members = this.members.filter(
+      (m) => !(m.householdId === householdId && m.userId === targetUserId),
+    );
+  }
+
+  async getActiveInvite(householdId: string): Promise<HouseholdInvite | null> {
+    const nowIso = new Date().toISOString();
+    return (
+      this.invites.find(
+        (inv) => inv.householdId === householdId && isInviteActive(inv, nowIso),
+      ) ?? null
+    );
+  }
+
+  async createInvite(
+    householdId: string,
+    createdBy: string,
+    code: string,
+    expiresAtIso: string,
+  ): Promise<HouseholdInvite> {
+    const created: HouseholdInvite = {
+      id: nextId('inv-code'),
+      householdId,
+      code,
+      createdBy,
+      expiresAt: expiresAtIso,
+      revokedAt: null,
+      createdAt: new Date().toISOString(),
+    };
+    this.invites = [created, ...this.invites];
+    return created;
+  }
+
+  async revokeInvite(householdId: string, inviteId: string): Promise<void> {
+    const nowIso = new Date().toISOString();
+    this.invites = this.invites.map((inv) =>
+      inv.id === inviteId && inv.householdId === householdId
+        ? { ...inv, revokedAt: nowIso }
+        : inv,
+    );
+  }
+
+  async redeemInviteCode(normalizedCode: string, userId: string): Promise<Household> {
+    const nowIso = new Date().toISOString();
+    const invite = this.invites.find(
+      (inv) => inv.code === normalizedCode && isInviteActive(inv, nowIso),
+    );
+    if (!invite) {
+      throw new ValidationError(
+        'El código de invitación venció, fue revocado o no existe.',
+        'INVALID_OR_EXPIRED_INVITE',
+      );
+    }
+    const household = this.households.find((h) => h.id === invite.householdId);
+    if (!household) {
+      throw new ValidationError('Hogar no encontrado.', 'HOUSEHOLD_NOT_FOUND');
+    }
+    if (!this.members.some((m) => m.householdId === household.id && m.userId === userId)) {
+      this.members.push({
+        id: nextId('hm'),
+        householdId: household.id,
+        userId,
+        role: 'member',
+        createdAt: nowIso,
+      });
+    }
+    return household;
+  }
+}
+
+export class InMemoryActiveHouseholdPreferenceAdapter implements ActiveHouseholdPreferencePort {
+  public byUser = new Map<string, string>();
+
+  async getPreferredHouseholdId(userId: string): Promise<string | null> {
+    return this.byUser.get(userId) ?? null;
+  }
+
+  async setPreferredHouseholdId(userId: string, householdId: string): Promise<void> {
+    this.byUser.set(userId, householdId);
   }
 }
 
