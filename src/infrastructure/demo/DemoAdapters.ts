@@ -1,0 +1,687 @@
+import { MS_PER_DAY, ReceiptStatus } from '../../domain/constants/pantryConstants';
+import {
+  DailyExpirationDigest,
+  DEFAULT_REMINDER_PREFERENCES,
+  ReminderPreferences,
+  validateReminderPreferences,
+} from '../../domain/entities/ExpirationReminder';
+import { Household, HouseholdMember } from '../../domain/entities/Household';
+import { InventoryItem } from '../../domain/entities/InventoryItem';
+import { doesReceiptItemNeedReview, Receipt, ReceiptItem } from '../../domain/entities/Receipt';
+import { ShoppingItem, ShoppingList } from '../../domain/entities/ShoppingList';
+import { UserSession } from '../../domain/entities/User';
+import { AccountDataPort } from '../../domain/ports/AccountDataPort';
+import { AuthCredentials, AuthPort, SignUpInput } from '../../domain/ports/AuthPort';
+import { HouseholdRepository } from '../../domain/ports/HouseholdRepository';
+import {
+  CreateInventoryItemInput,
+  InventoryRepository,
+} from '../../domain/ports/InventoryRepository';
+import {
+  NotificationPermissionStatus,
+  NotificationSchedulerPort,
+  ReminderPreferencesRepository,
+} from '../../domain/ports/NotificationPort';
+import { ProcessReceiptResult, ReceiptParserPort } from '../../domain/ports/ReceiptParserPort';
+import { CreateReceiptInput, ReceiptRepository } from '../../domain/ports/ReceiptRepository';
+import {
+  ReceiptStoragePort,
+  UploadReceiptImageInput,
+} from '../../domain/ports/ReceiptStoragePort';
+import {
+  CreateShoppingItemInput,
+  ShoppingRepository,
+} from '../../domain/ports/ShoppingRepository';
+import { emitInAppNotification } from '../notifications/InAppNotificationBus';
+
+function isoDaysFromToday(offsetDays: number): string {
+  return new Date(Date.now() + offsetDays * MS_PER_DAY).toISOString().slice(0, 10);
+}
+
+const DEMO_USER_ID = 'demo-user-1';
+const DEMO_HOUSEHOLD_ID = 'demo-household-1';
+const DEMO_SHOPPING_LIST_ID = 'demo-list-1';
+
+export class DemoStore {
+  public session: UserSession | null;
+  public households: Household[];
+  public members: HouseholdMember[];
+  public inventory: InventoryItem[];
+  public shoppingLists: ShoppingList[];
+  public shoppingItems: ShoppingItem[];
+  public receipts: Receipt[];
+  public receiptItems: ReceiptItem[];
+  public reminderPreferences = new Map<string, ReminderPreferences>();
+  public scheduledDigests = new Map<string, readonly DailyExpirationDigest[]>();
+  private sequence = 100;
+
+  constructor() {
+    const nowIso = new Date().toISOString();
+    const todayIso = isoDaysFromToday(0);
+
+    this.session = {
+      userId: DEMO_USER_ID,
+      email: 'sofia@pantrygo.demo',
+      displayName: 'Sofía (Demo)',
+    };
+
+    this.households = [
+      {
+        id: DEMO_HOUSEHOLD_ID,
+        name: 'Casa Palermo (Demo)',
+        currency: 'ARS',
+        createdBy: DEMO_USER_ID,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+    ];
+
+    this.members = [
+      {
+        id: 'demo-member-1',
+        householdId: DEMO_HOUSEHOLD_ID,
+        userId: DEMO_USER_ID,
+        role: 'owner',
+        createdAt: nowIso,
+      },
+    ];
+
+    this.inventory = [
+      {
+        id: 'demo-inv-1',
+        householdId: DEMO_HOUSEHOLD_ID,
+        productId: null,
+        name: 'Leche entera',
+        quantity: 2,
+        unit: 'L',
+        location: 'fridge',
+        purchasedAt: isoDaysFromToday(-3),
+        expirationDate: isoDaysFromToday(2),
+        notes: 'Abierta en heladera',
+        status: 'active',
+        idempotencyKey: null,
+        createdBy: DEMO_USER_ID,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+      {
+        id: 'demo-inv-2',
+        householdId: DEMO_HOUSEHOLD_ID,
+        productId: null,
+        name: 'Yogur firme vainilla',
+        quantity: 3,
+        unit: 'unidad',
+        location: 'fridge',
+        purchasedAt: isoDaysFromToday(-4),
+        expirationDate: isoDaysFromToday(1),
+        notes: null,
+        status: 'active',
+        idempotencyKey: null,
+        createdBy: DEMO_USER_ID,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+      {
+        id: 'demo-inv-3',
+        householdId: DEMO_HOUSEHOLD_ID,
+        productId: null,
+        name: 'Milanesas de pollo',
+        quantity: 1,
+        unit: 'kg',
+        location: 'freezer',
+        purchasedAt: isoDaysFromToday(-7),
+        expirationDate: null,
+        notes: null,
+        status: 'active',
+        idempotencyKey: null,
+        createdBy: DEMO_USER_ID,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+      {
+        id: 'demo-inv-4',
+        householdId: DEMO_HOUSEHOLD_ID,
+        productId: null,
+        name: 'Yerba mate',
+        quantity: 1,
+        unit: 'kg',
+        location: 'pantry',
+        purchasedAt: todayIso,
+        expirationDate: null,
+        notes: null,
+        status: 'active',
+        idempotencyKey: null,
+        createdBy: DEMO_USER_ID,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+    ];
+
+    this.shoppingLists = [
+      {
+        id: DEMO_SHOPPING_LIST_ID,
+        householdId: DEMO_HOUSEHOLD_ID,
+        name: 'Lista principal',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+    ];
+
+    this.shoppingItems = [
+      {
+        id: 'demo-shop-1',
+        shoppingListId: DEMO_SHOPPING_LIST_ID,
+        name: 'Pan lactal integral',
+        quantity: 1,
+        unit: 'paquete',
+        isCompleted: false,
+        addedToInventory: false,
+        createdBy: DEMO_USER_ID,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+      {
+        id: 'demo-shop-2',
+        shoppingListId: DEMO_SHOPPING_LIST_ID,
+        name: 'Tomate perita',
+        quantity: 1,
+        unit: 'kg',
+        isCompleted: false,
+        addedToInventory: false,
+        createdBy: DEMO_USER_ID,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+      {
+        id: 'demo-shop-3',
+        shoppingListId: DEMO_SHOPPING_LIST_ID,
+        name: 'Queso rallado',
+        quantity: 1,
+        unit: 'paquete',
+        isCompleted: true,
+        addedToInventory: false,
+        createdBy: DEMO_USER_ID,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+    ];
+
+    this.receipts = [];
+    this.receiptItems = [];
+  }
+
+  nextId(prefix: string): string {
+    this.sequence += 1;
+    return `${prefix}-${this.sequence}`;
+  }
+}
+
+export class DemoAuthAdapter implements AuthPort {
+  constructor(private readonly store: DemoStore) {}
+
+  async getCurrentSession(): Promise<UserSession | null> {
+    return this.store.session;
+  }
+
+  async signUp(input: SignUpInput): Promise<UserSession> {
+    this.store.session = {
+      userId: this.store.nextId('demo-user'),
+      email: input.email,
+      displayName: input.displayName,
+    };
+    return this.store.session;
+  }
+
+  async signIn(credentials: AuthCredentials): Promise<UserSession> {
+    this.store.session = {
+      userId: DEMO_USER_ID,
+      email: credentials.email,
+      displayName: 'Sofía (Demo)',
+    };
+    return this.store.session;
+  }
+
+  async signOut(): Promise<void> {
+    this.store.session = null;
+  }
+
+  async requestPasswordReset(_email: string): Promise<void> {
+    return;
+  }
+}
+
+export class DemoHouseholdRepository implements HouseholdRepository {
+  constructor(private readonly store: DemoStore) {}
+
+  async getPrimaryHouseholdForUser(userId: string): Promise<Household | null> {
+    const list = await this.listHouseholdsForUser(userId);
+    return list[0] ?? null;
+  }
+
+  async listHouseholdsForUser(userId: string): Promise<readonly Household[]> {
+    const ids = new Set(
+      this.store.members.filter((m) => m.userId === userId).map((m) => m.householdId),
+    );
+    return this.store.households.filter((h) => ids.has(h.id));
+  }
+
+  async getMembership(householdId: string, userId: string): Promise<HouseholdMember | null> {
+    return (
+      this.store.members.find((m) => m.householdId === householdId && m.userId === userId) ?? null
+    );
+  }
+
+  async createHouseholdWithOwner(name: string, ownerUserId: string): Promise<Household> {
+    const nowIso = new Date().toISOString();
+    const household: Household = {
+      id: this.store.nextId('demo-hh'),
+      name,
+      currency: 'ARS',
+      createdBy: ownerUserId,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    this.store.households.push(household);
+    this.store.members.push({
+      id: this.store.nextId('demo-hm'),
+      householdId: household.id,
+      userId: ownerUserId,
+      role: 'owner',
+      createdAt: nowIso,
+    });
+    return household;
+  }
+}
+
+export class DemoInventoryRepository implements InventoryRepository {
+  constructor(private readonly store: DemoStore) {}
+
+  async listByHousehold(householdId: string): Promise<readonly InventoryItem[]> {
+    return this.store.inventory.filter((i) => i.householdId === householdId);
+  }
+
+  async findById(itemId: string, householdId: string): Promise<InventoryItem | null> {
+    return this.store.inventory.find((i) => i.id === itemId && i.householdId === householdId) ?? null;
+  }
+
+  async findByIdempotencyKey(
+    householdId: string,
+    idempotencyKey: string,
+  ): Promise<InventoryItem | null> {
+    return (
+      this.store.inventory.find(
+        (i) => i.householdId === householdId && i.idempotencyKey === idempotencyKey,
+      ) ?? null
+    );
+  }
+
+  async create(input: CreateInventoryItemInput): Promise<InventoryItem> {
+    const nowIso = new Date().toISOString();
+    const created: InventoryItem = {
+      id: this.store.nextId('demo-inv'),
+      householdId: input.householdId,
+      productId: null,
+      name: input.name,
+      quantity: input.quantity,
+      unit: input.unit,
+      location: input.location,
+      purchasedAt: input.purchasedAt,
+      expirationDate: input.expirationDate,
+      notes: input.notes,
+      status: 'active',
+      idempotencyKey: input.idempotencyKey,
+      createdBy: input.createdBy,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    this.store.inventory = [created, ...this.store.inventory];
+    return created;
+  }
+
+  async createMany(inputs: readonly CreateInventoryItemInput[]): Promise<readonly InventoryItem[]> {
+    const result: InventoryItem[] = [];
+    for (const input of inputs) {
+      result.push(await this.create(input));
+    }
+    return result;
+  }
+
+  async save(item: InventoryItem): Promise<InventoryItem> {
+    this.store.inventory = this.store.inventory.map((existing) =>
+      existing.id === item.id ? item : existing,
+    );
+    return item;
+  }
+
+  async delete(itemId: string, householdId: string): Promise<void> {
+    this.store.inventory = this.store.inventory.filter(
+      (existing) => !(existing.id === itemId && existing.householdId === householdId),
+    );
+  }
+}
+
+export class DemoShoppingRepository implements ShoppingRepository {
+  constructor(private readonly store: DemoStore) {}
+
+  async getOrCreateDefaultList(householdId: string): Promise<ShoppingList> {
+    const existing = this.store.shoppingLists.find((l) => l.householdId === householdId);
+    if (existing) return existing;
+    const nowIso = new Date().toISOString();
+    const created: ShoppingList = {
+      id: this.store.nextId('demo-sl'),
+      householdId,
+      name: 'Lista principal',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    this.store.shoppingLists.push(created);
+    return created;
+  }
+
+  async findListById(listId: string, householdId: string): Promise<ShoppingList | null> {
+    return (
+      this.store.shoppingLists.find((l) => l.id === listId && l.householdId === householdId) ?? null
+    );
+  }
+
+  async listItems(shoppingListId: string): Promise<readonly ShoppingItem[]> {
+    return this.store.shoppingItems.filter((i) => i.shoppingListId === shoppingListId);
+  }
+
+  async findItemById(itemId: string, shoppingListId: string): Promise<ShoppingItem | null> {
+    return (
+      this.store.shoppingItems.find(
+        (i) => i.id === itemId && i.shoppingListId === shoppingListId,
+      ) ?? null
+    );
+  }
+
+  async createItem(input: CreateShoppingItemInput): Promise<ShoppingItem> {
+    const nowIso = new Date().toISOString();
+    const created: ShoppingItem = {
+      id: this.store.nextId('demo-si'),
+      shoppingListId: input.shoppingListId,
+      name: input.name,
+      quantity: input.quantity,
+      unit: input.unit,
+      isCompleted: false,
+      addedToInventory: false,
+      createdBy: input.createdBy,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    this.store.shoppingItems = [created, ...this.store.shoppingItems];
+    return created;
+  }
+
+  async saveItem(item: ShoppingItem): Promise<ShoppingItem> {
+    this.store.shoppingItems = this.store.shoppingItems.map((existing) =>
+      existing.id === item.id ? item : existing,
+    );
+    return item;
+  }
+
+  async deleteItem(itemId: string, shoppingListId: string): Promise<void> {
+    this.store.shoppingItems = this.store.shoppingItems.filter(
+      (i) => !(i.id === itemId && i.shoppingListId === shoppingListId),
+    );
+  }
+}
+
+export class DemoReceiptRepository implements ReceiptRepository {
+  constructor(private readonly store: DemoStore) {}
+
+  async listByHousehold(householdId: string): Promise<readonly Receipt[]> {
+    return this.store.receipts.filter((r) => r.householdId === householdId);
+  }
+
+  async findById(receiptId: string, householdId: string): Promise<Receipt | null> {
+    return this.store.receipts.find((r) => r.id === receiptId && r.householdId === householdId) ?? null;
+  }
+
+  async findByIdempotencyKey(householdId: string, idempotencyKey: string): Promise<Receipt | null> {
+    return (
+      this.store.receipts.find(
+        (r) => r.householdId === householdId && r.idempotencyKey === idempotencyKey,
+      ) ?? null
+    );
+  }
+
+  async create(input: CreateReceiptInput): Promise<Receipt> {
+    const nowIso = new Date().toISOString();
+    const created: Receipt = {
+      id: this.store.nextId('demo-rcpt'),
+      householdId: input.householdId,
+      uploadedBy: input.uploadedBy,
+      storagePath: input.storagePath,
+      status: 'uploaded',
+      merchant: null,
+      purchaseDate: null,
+      rawText: null,
+      errorMessage: null,
+      idempotencyKey: input.idempotencyKey,
+      expiresAt: isoDaysFromToday(30),
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    this.store.receipts = [created, ...this.store.receipts];
+    return created;
+  }
+
+  async updateStatus(
+    receiptId: string,
+    householdId: string,
+    status: ReceiptStatus,
+    errorMessage: string | null = null,
+  ): Promise<Receipt> {
+    let updated: Receipt | undefined;
+    this.store.receipts = this.store.receipts.map((r) => {
+      if (r.id === receiptId && r.householdId === householdId) {
+        updated = { ...r, status, errorMessage, updatedAt: new Date().toISOString() };
+        return updated;
+      }
+      return r;
+    });
+    if (!updated) throw new Error('Receipt not found');
+    return updated;
+  }
+
+  async listItems(receiptId: string): Promise<readonly ReceiptItem[]> {
+    return this.store.receiptItems.filter((i) => i.receiptId === receiptId);
+  }
+
+  async updateItemsSelectionAndEdits(
+    receiptId: string,
+    items: readonly ReceiptItem[],
+  ): Promise<void> {
+    const byId = new Map(items.map((item) => [item.id, item]));
+    this.store.receiptItems = this.store.receiptItems.map((existing) =>
+      existing.receiptId === receiptId ? (byId.get(existing.id) ?? existing) : existing,
+    );
+  }
+
+  async delete(receiptId: string, householdId: string): Promise<void> {
+    this.store.receipts = this.store.receipts.filter(
+      (r) => !(r.id === receiptId && r.householdId === householdId),
+    );
+    this.store.receiptItems = this.store.receiptItems.filter((i) => i.receiptId !== receiptId);
+  }
+}
+
+export class DemoReceiptStorageAdapter implements ReceiptStoragePort {
+  async uploadPrivateImage(input: UploadReceiptImageInput): Promise<string> {
+    return `${input.householdId}/${input.receiptKey}.png`;
+  }
+
+  async createSignedViewUrl(storagePath: string, _expiresInSeconds: number): Promise<string> {
+    return `demo-storage://${storagePath}`;
+  }
+
+  async deleteImage(_storagePath: string): Promise<void> {
+    return;
+  }
+}
+
+export class DemoReceiptParserAdapter implements ReceiptParserPort {
+  constructor(private readonly store: DemoStore) {}
+
+  async processUploadedReceipt(
+    receiptId: string,
+    householdId: string,
+  ): Promise<ProcessReceiptResult> {
+    const nowIso = new Date().toISOString();
+    const todayIso = isoDaysFromToday(0);
+
+    this.store.receipts = this.store.receipts.map((r) =>
+      r.id === receiptId && r.householdId === householdId
+        ? {
+            ...r,
+            status: 'needs_review',
+            merchant: 'Supermercado Demo AR',
+            purchaseDate: todayIso,
+            rawText: 'LECHE DESC 1L\nFIDEOS MATARAZZO 500G\nBOLSA ECOLOGICA X1',
+            updatedAt: nowIso,
+          }
+        : r,
+    );
+
+    this.store.receiptItems = this.store.receiptItems.filter((i) => i.receiptId !== receiptId);
+
+    const sampleRows = [
+      {
+        rawLine: 'LECHE DESC 1L',
+        name: 'Leche descremada',
+        quantity: 1,
+        unit: 'L' as const,
+        price: 1550,
+        confidence: 0.94,
+        location: 'fridge' as const,
+        isSelected: true,
+      },
+      {
+        rawLine: 'FIDEOS MATARAZZO 500G',
+        name: 'Fideos tallarín',
+        quantity: 500,
+        unit: 'g' as const,
+        price: 1850,
+        confidence: 0.64,
+        location: 'pantry' as const,
+        isSelected: true,
+      },
+      {
+        rawLine: 'BOLSA ECOLOGICA X1',
+        name: 'Bolsa ecológica',
+        quantity: 1,
+        unit: 'unidad' as const,
+        price: 350,
+        confidence: 0.52,
+        location: 'other' as const,
+        isSelected: false,
+      },
+    ];
+
+    for (const row of sampleRows) {
+      this.store.receiptItems.push({
+        id: this.store.nextId('demo-ri'),
+        receiptId,
+        rawLine: row.rawLine,
+        detectedName: row.name,
+        quantity: row.quantity,
+        unit: row.unit,
+        price: row.price,
+        confidence: row.confidence,
+        needsReview: doesReceiptItemNeedReview(row.name, row.quantity, row.confidence),
+        isSelected: row.isSelected,
+        confirmedName: row.name,
+        confirmedQuantity: row.quantity,
+        confirmedUnit: row.unit,
+        confirmedLocation: row.location,
+        createdAt: nowIso,
+      });
+    }
+
+    return { receiptId, status: 'needs_review', itemCount: sampleRows.length };
+  }
+}
+
+export class DemoAccountDataAdapter implements AccountDataPort {
+  constructor(private readonly store: DemoStore) {}
+
+  async deleteOwnedHouseholdData(_userId: string, householdId: string): Promise<void> {
+    this.store.inventory = this.store.inventory.filter((i) => i.householdId !== householdId);
+    this.store.receipts = this.store.receipts.filter((r) => r.householdId !== householdId);
+    const listIds = new Set(
+      this.store.shoppingLists.filter((l) => l.householdId === householdId).map((l) => l.id),
+    );
+    this.store.shoppingItems = this.store.shoppingItems.filter(
+      (i) => !listIds.has(i.shoppingListId),
+    );
+    this.store.shoppingLists = this.store.shoppingLists.filter((l) => l.householdId !== householdId);
+    this.store.households = this.store.households.filter((h) => h.id !== householdId);
+    this.store.members = this.store.members.filter((m) => m.householdId !== householdId);
+    this.store.reminderPreferences.delete(householdId);
+    this.store.scheduledDigests.delete(householdId);
+  }
+}
+
+export class DemoReminderPreferencesRepository implements ReminderPreferencesRepository {
+  constructor(private readonly store: DemoStore) {}
+
+  async getPreferences(householdId: string): Promise<ReminderPreferences> {
+    return this.store.reminderPreferences.get(householdId) ?? DEFAULT_REMINDER_PREFERENCES;
+  }
+
+  async savePreferences(
+    householdId: string,
+    preferences: ReminderPreferences,
+  ): Promise<ReminderPreferences> {
+    const validated = validateReminderPreferences(preferences);
+    this.store.reminderPreferences.set(householdId, validated);
+    return validated;
+  }
+}
+
+export class DemoNotificationSchedulerAdapter implements NotificationSchedulerPort {
+  constructor(private readonly store: DemoStore) {}
+
+  async getPermissionStatus(): Promise<NotificationPermissionStatus> {
+    return 'granted';
+  }
+
+  async requestPermission(): Promise<NotificationPermissionStatus> {
+    if (typeof window !== 'undefined' && 'Notification' in window) {
+      if (window.Notification.permission === 'default') {
+        void window.Notification.requestPermission();
+      }
+    }
+    return 'granted';
+  }
+
+  async replaceScheduledDigests(
+    householdId: string,
+    digests: readonly DailyExpirationDigest[],
+  ): Promise<number> {
+    this.store.scheduledDigests.set(householdId, digests);
+    return digests.length;
+  }
+
+  async cancelAllForHousehold(householdId: string): Promise<void> {
+    this.store.scheduledDigests.delete(householdId);
+  }
+
+  async sendImmediatePreview(householdId: string, digest: DailyExpirationDigest): Promise<void> {
+    emitInAppNotification({
+      id: this.store.nextId('demo-notif'),
+      householdId,
+      digest,
+    });
+
+    if (
+      typeof window !== 'undefined' &&
+      'Notification' in window &&
+      window.Notification.permission === 'granted'
+    ) {
+      new window.Notification(digest.title, { body: digest.body });
+    }
+  }
+}

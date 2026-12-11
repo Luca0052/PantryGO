@@ -1,0 +1,61 @@
+import { MeasurementUnit, StorageLocation } from '../../domain/constants/pantryConstants';
+
+export const esAR = {
+  appName: 'PANTRYGO',
+  tagline: 'Tu cocina organizada sin tener que organizarla manualmente.',
+  tabs: {
+    home: 'Inicio',
+    kitchen: 'Mi cocina',
+    shopping: 'Compras',
+    account: 'Cuenta',
+  },
+  locations: {
+    all: 'Todo',
+    fridge: 'Heladera',
+    freezer: 'Freezer',
+    pantry: 'Alacena',
+    other: 'Otro',
+  } satisfies Record<StorageLocation | 'all', string>,
+  units: {
+    unidad: 'unidad',
+    kg: 'kg',
+    g: 'g',
+    L: 'L',
+    ml: 'ml',
+    paquete: 'paquete',
+  } satisfies Record<MeasurementUnit, string>,
+  expiration: {
+    expired: 'Vencido',
+    expiringSoon: 'Conviene usar pronto',
+    fresh: 'Con fecha confirmada',
+  },
+  auth: {
+    loginTitle: 'Iniciar sesión',
+    registerTitle: 'Crear cuenta y hogar',
+    emailLabel: 'Correo electrónico',
+    passwordLabel: 'Contraseña',
+    displayNameLabel: 'Tu nombre (opcional)',
+    householdNameLabel: 'Nombre de tu hogar',
+    loginAction: 'Entrar',
+    registerAction: 'Crear cuenta',
+    goToRegister: '¿Primera vez? Creá tu cuenta',
+    goToLogin: '¿Ya tenés cuenta? Iniciá sesión',
+  },
+  home: {
+    scanReceiptCta: 'Escanear ticket',
+    addFoodCta: 'Agregar alimento',
+    expiringTitle: 'Conviene usar pronto',
+    expiringEmpty: 'No tenés alimentos con fecha próxima a vencer.',
+    shoppingPreviewTitle: 'Lista de compras',
+    shoppingPreviewEmpty: 'Tu lista de compras está vacía.',
+    activeItemsLabel: 'Alimentos registrados',
+  },
+  receipts: {
+    captureTitle: 'Escanear ticket',
+    reviewTitle: 'Revisar productos del ticket',
+    reviewWarning: 'Revisar línea: la detección puede tener dudas',
+    confirmSelected: 'Agregar seleccionados',
+    discardTicket: 'Descartar ticket',
+    retryProcessing: 'Volver a intentar',
+  },
+} as const;

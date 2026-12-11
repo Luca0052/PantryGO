@@ -1,0 +1,188 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Receipt } from '../../../domain/entities/Receipt';
+import {
+  EditableReceiptLineState,
+  ReceiptReviewLineCard,
+  toEditableReceiptLine,
+} from '../../../presentation/components/receipts/ReceiptReviewLineCard';
+import { Button } from '../../../presentation/components/ui/Button';
+import { ErrorBanner } from '../../../presentation/components/ui/ErrorBanner';
+import { useAppContext } from '../../../presentation/context/AppContext';
+import { presentErrorMessage } from '../../../presentation/errors/presentError';
+import { esAR } from '../../../presentation/i18n/esAR';
+import { colors, spacing, typography } from '../../../presentation/theme/tokens';
+
+export default function ReceiptReviewScreen(): React.JSX.Element {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { container, household } = useAppContext();
+  const router = useRouter();
+
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [lines, setLines] = useState<readonly EditableReceiptLineState[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const loadReview = useCallback(async () => {
+    if (!container || !household || !id) return;
+    setIsLoading(true);
+    setErrorMessage(null);
+    try {
+      const data = await container.getReceiptReview.getForReview(household.id, id);
+      setReceipt(data.receipt);
+      setLines(data.items.map(toEditableReceiptLine));
+    } catch (error) {
+      setErrorMessage(presentErrorMessage(error));
+    } finally {
+      setIsLoading(false);
+    }
+  }, [container, household, id]);
+
+  useEffect(() => {
+    void loadReview();
+  }, [loadReview]);
+
+  const handleUpdateLine = (updated: EditableReceiptLineState): void => {
+    setLines((prev) =>
+      prev.map((line) => (line.receiptItemId === updated.receiptItemId ? updated : line)),
+    );
+  };
+
+  const handleConfirmSelected = async (): Promise<void> => {
+    if (!container || !household || !receipt) return;
+    setIsSubmitting(true);
+    setErrorMessage(null);
+    try {
+      const result = await container.confirmReceipt.execute({
+        householdId: household.id,
+        receiptId: receipt.id,
+        items: lines.map((line) => {
+          const parsedQty = line.quantityText.trim().replace(',', '.');
+          const qtyValue = parsedQty === '' ? null : Number(parsedQty);
+          return {
+            receiptItemId: line.receiptItemId,
+            isSelected: line.isSelected,
+            name: line.name,
+            quantity: qtyValue !== null && Number.isFinite(qtyValue) ? qtyValue : Number.NaN,
+            unit: line.unit,
+            location: line.location,
+          };
+        }),
+      });
+      if (result.addedItems.length >= 0) {
+        router.replace('/(tabs)/kitchen');
+      }
+    } catch (error) {
+      setErrorMessage(presentErrorMessage(error));
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleDiscard = async (): Promise<void> => {
+    if (!container || !household || !receipt) return;
+    setIsSubmitting(true);
+    try {
+      await container.discardOrDeleteReceipt.discard(household.id, receipt.id);
+      router.replace('/(tabs)');
+    } catch (error) {
+      setErrorMessage(presentErrorMessage(error));
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleRetry = async (): Promise<void> => {
+    if (!container || !household || !receipt) return;
+    setIsSubmitting(true);
+    setErrorMessage(null);
+    try {
+      await container.uploadAndProcessReceipt.retryProcessing(household.id, receipt.id);
+      await loadReview();
+    } catch (error) {
+      setErrorMessage(presentErrorMessage(error));
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator size="large" color={colors.primary} />
+      </View>
+    );
+  }
+
+  return (
+    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+      <Text style={styles.title}>{esAR.receipts.reviewTitle}</Text>
+      {receipt?.merchant ? (
+        <Text style={styles.meta}>
+          Comercio: {receipt.merchant}
+          {receipt.purchaseDate ? ` · ${receipt.purchaseDate}` : ''}
+        </Text>
+      ) : null}
+
+      <ErrorBanner message={errorMessage} />
+
+      {lines.map((line) => (
+        <ReceiptReviewLineCard key={line.receiptItemId} line={line} onChange={handleUpdateLine} />
+      ))}
+
+      <View style={styles.actions}>
+        <Button
+          label={esAR.receipts.confirmSelected}
+          loading={isSubmitting}
+          onPress={() => void handleConfirmSelected()}
+        />
+        <Button
+          label={esAR.receipts.retryProcessing}
+          variant="secondary"
+          disabled={isSubmitting}
+          onPress={() => void handleRetry()}
+        />
+        <Button
+          label={esAR.receipts.discardTicket}
+          variant="danger"
+          disabled={isSubmitting}
+          onPress={() => void handleDiscard()}
+        />
+      </View>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+  content: {
+    padding: spacing.lg,
+    gap: spacing.sm,
+    paddingBottom: spacing.xl,
+  },
+  center: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.background,
+  },
+  title: {
+    fontSize: typography.title,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  meta: {
+    fontSize: typography.caption,
+    color: colors.textSecondary,
+    marginBottom: spacing.sm,
+  },
+  actions: {
+    gap: spacing.sm,
+    marginTop: spacing.md,
+  },
+});

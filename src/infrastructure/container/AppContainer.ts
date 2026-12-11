@@ -1,0 +1,244 @@
+import { HouseholdAccessGuard } from '../../application/services/HouseholdAccessGuard';
+import { ManageSessionUseCase } from '../../application/use-cases/auth/ManageSessionUseCase';
+import { SignInUseCase } from '../../application/use-cases/auth/SignInUseCase';
+import { SignUpAndCreateHouseholdUseCase } from '../../application/use-cases/auth/SignUpAndCreateHouseholdUseCase';
+import { AddInventoryItemUseCase } from '../../application/use-cases/inventory/AddInventoryItemUseCase';
+import { ConsumeInventoryItemUseCase } from '../../application/use-cases/inventory/ConsumeInventoryItemUseCase';
+import { ListInventoryUseCase } from '../../application/use-cases/inventory/ListInventoryUseCase';
+import { UpdateInventoryItemUseCase } from '../../application/use-cases/inventory/UpdateInventoryItemUseCase';
+import { ManageExpirationRemindersUseCase } from '../../application/use-cases/notifications/ManageExpirationRemindersUseCase';
+import { SyncExpirationRemindersUseCase } from '../../application/use-cases/notifications/SyncExpirationRemindersUseCase';
+import { ConfirmReceiptUseCase } from '../../application/use-cases/receipts/ConfirmReceiptUseCase';
+import { DiscardOrDeleteReceiptUseCase } from '../../application/use-cases/receipts/DiscardOrDeleteReceiptUseCase';
+import { GetReceiptReviewUseCase } from '../../application/use-cases/receipts/GetReceiptReviewUseCase';
+import { UploadAndProcessReceiptUseCase } from '../../application/use-cases/receipts/UploadAndProcessReceiptUseCase';
+import { GetShoppingListUseCase } from '../../application/use-cases/shopping/GetShoppingListUseCase';
+import { ManageShoppingItemUseCase } from '../../application/use-cases/shopping/ManageShoppingItemUseCase';
+import { AccountDataPort } from '../../domain/ports/AccountDataPort';
+import { AuthPort } from '../../domain/ports/AuthPort';
+import { HouseholdRepository } from '../../domain/ports/HouseholdRepository';
+import { InventoryRepository } from '../../domain/ports/InventoryRepository';
+import { LoggerPort } from '../../domain/ports/LoggerPort';
+import {
+  NotificationSchedulerPort,
+  ReminderPreferencesRepository,
+} from '../../domain/ports/NotificationPort';
+import { ReceiptParserPort } from '../../domain/ports/ReceiptParserPort';
+import { ReceiptRepository } from '../../domain/ports/ReceiptRepository';
+import { ReceiptStoragePort } from '../../domain/ports/ReceiptStoragePort';
+import { ShoppingRepository } from '../../domain/ports/ShoppingRepository';
+import { AppEnvConfig, createDemoEnvConfig, parseClientEnv } from '../config/env';
+import {
+  DemoAccountDataAdapter,
+  DemoAuthAdapter,
+  DemoHouseholdRepository,
+  DemoInventoryRepository,
+  DemoNotificationSchedulerAdapter,
+  DemoReceiptParserAdapter,
+  DemoReceiptRepository,
+  DemoReceiptStorageAdapter,
+  DemoReminderPreferencesRepository,
+  DemoShoppingRepository,
+  DemoStore,
+} from '../demo/DemoAdapters';
+import { StructuredLogger } from '../logging/StructuredLogger';
+import { ExpoNotificationSchedulerAdapter } from '../notifications/ExpoNotificationSchedulerAdapter';
+import { LocalReminderPreferencesRepository } from '../notifications/LocalReminderPreferencesRepository';
+import { EdgeFunctionReceiptParserAdapter } from '../receipts/EdgeFunctionReceiptParserAdapter';
+import { StubReceiptParserAdapter } from '../receipts/StubReceiptParserAdapter';
+import { SupabaseAccountDataAdapter } from '../supabase/SupabaseAccountDataAdapter';
+import { SupabaseAuthAdapter } from '../supabase/SupabaseAuthAdapter';
+import { createSupabaseClient } from '../supabase/supabaseClient';
+import { SupabaseHouseholdRepository } from '../supabase/SupabaseHouseholdRepository';
+import { SupabaseInventoryRepository } from '../supabase/SupabaseInventoryRepository';
+import { SupabaseReceiptRepository } from '../supabase/SupabaseReceiptRepository';
+import { SupabaseReceiptStorageAdapter } from '../supabase/SupabaseReceiptStorageAdapter';
+import { SupabaseShoppingRepository } from '../supabase/SupabaseShoppingRepository';
+
+export interface AppContainer {
+  readonly env: AppEnvConfig;
+  readonly logger: LoggerPort;
+  readonly signUpAndCreateHousehold: SignUpAndCreateHouseholdUseCase;
+  readonly signIn: SignInUseCase;
+  readonly manageSession: ManageSessionUseCase;
+  readonly listInventory: ListInventoryUseCase;
+  readonly addInventoryItem: AddInventoryItemUseCase;
+  readonly updateInventoryItem: UpdateInventoryItemUseCase;
+  readonly consumeInventoryItem: ConsumeInventoryItemUseCase;
+  readonly getShoppingList: GetShoppingListUseCase;
+  readonly manageShoppingItem: ManageShoppingItemUseCase;
+  readonly uploadAndProcessReceipt: UploadAndProcessReceiptUseCase;
+  readonly getReceiptReview: GetReceiptReviewUseCase;
+  readonly confirmReceipt: ConfirmReceiptUseCase;
+  readonly discardOrDeleteReceipt: DiscardOrDeleteReceiptUseCase;
+  readonly syncExpirationReminders: SyncExpirationRemindersUseCase;
+  readonly manageExpirationReminders: ManageExpirationRemindersUseCase;
+}
+
+interface PortDependencies {
+  readonly env: AppEnvConfig;
+  readonly logger: LoggerPort;
+  readonly authPort: AuthPort;
+  readonly householdRepository: HouseholdRepository;
+  readonly inventoryRepository: InventoryRepository;
+  readonly shoppingRepository: ShoppingRepository;
+  readonly receiptRepository: ReceiptRepository;
+  readonly receiptStoragePort: ReceiptStoragePort;
+  readonly receiptParserPort: ReceiptParserPort;
+  readonly accountDataPort: AccountDataPort;
+  readonly reminderPreferencesRepository: ReminderPreferencesRepository;
+  readonly notificationSchedulerPort: NotificationSchedulerPort;
+}
+
+function wireUseCases(deps: PortDependencies): AppContainer {
+  const guard = new HouseholdAccessGuard(deps.authPort, deps.householdRepository);
+
+  const syncExpirationReminders = new SyncExpirationRemindersUseCase(
+    deps.reminderPreferencesRepository,
+    deps.inventoryRepository,
+    deps.notificationSchedulerPort,
+    guard,
+    deps.logger,
+  );
+
+  const manageExpirationReminders = new ManageExpirationRemindersUseCase(
+    deps.reminderPreferencesRepository,
+    deps.inventoryRepository,
+    deps.notificationSchedulerPort,
+    syncExpirationReminders,
+    guard,
+    deps.logger,
+  );
+
+  const onInventoryChanged = async (householdId: string): Promise<void> => {
+    await syncExpirationReminders.syncSilently(householdId);
+  };
+
+  return {
+    env: deps.env,
+    logger: deps.logger,
+    signUpAndCreateHousehold: new SignUpAndCreateHouseholdUseCase(
+      deps.authPort,
+      deps.householdRepository,
+      deps.logger,
+    ),
+    signIn: new SignInUseCase(deps.authPort, deps.householdRepository, deps.logger),
+    manageSession: new ManageSessionUseCase(
+      deps.authPort,
+      deps.householdRepository,
+      deps.accountDataPort,
+      guard,
+      deps.logger,
+    ),
+    listInventory: new ListInventoryUseCase(deps.inventoryRepository, guard),
+    addInventoryItem: new AddInventoryItemUseCase(
+      deps.inventoryRepository,
+      guard,
+      deps.logger,
+      onInventoryChanged,
+    ),
+    updateInventoryItem: new UpdateInventoryItemUseCase(
+      deps.inventoryRepository,
+      guard,
+      deps.logger,
+      onInventoryChanged,
+    ),
+    consumeInventoryItem: new ConsumeInventoryItemUseCase(
+      deps.inventoryRepository,
+      guard,
+      deps.logger,
+      onInventoryChanged,
+    ),
+    getShoppingList: new GetShoppingListUseCase(deps.shoppingRepository, guard),
+    manageShoppingItem: new ManageShoppingItemUseCase(
+      deps.shoppingRepository,
+      deps.inventoryRepository,
+      guard,
+      deps.logger,
+    ),
+    uploadAndProcessReceipt: new UploadAndProcessReceiptUseCase(
+      deps.receiptRepository,
+      deps.receiptStoragePort,
+      deps.receiptParserPort,
+      guard,
+      deps.logger,
+    ),
+    getReceiptReview: new GetReceiptReviewUseCase(
+      deps.receiptRepository,
+      deps.receiptStoragePort,
+      guard,
+    ),
+    confirmReceipt: new ConfirmReceiptUseCase(
+      deps.receiptRepository,
+      deps.inventoryRepository,
+      guard,
+      deps.logger,
+      onInventoryChanged,
+    ),
+    discardOrDeleteReceipt: new DiscardOrDeleteReceiptUseCase(
+      deps.receiptRepository,
+      deps.receiptStoragePort,
+      guard,
+      deps.logger,
+    ),
+    syncExpirationReminders,
+    manageExpirationReminders,
+  };
+}
+
+export function createDemoAppContainer(
+  env: AppEnvConfig = createDemoEnvConfig(),
+): AppContainer {
+  const logger = new StructuredLogger();
+  const store = new DemoStore();
+  logger.info('Initialized local in-memory demo container', { action: 'init_demo_container' });
+
+  return wireUseCases({
+    env,
+    logger,
+    authPort: new DemoAuthAdapter(store),
+    householdRepository: new DemoHouseholdRepository(store),
+    inventoryRepository: new DemoInventoryRepository(store),
+    shoppingRepository: new DemoShoppingRepository(store),
+    receiptRepository: new DemoReceiptRepository(store),
+    receiptStoragePort: new DemoReceiptStorageAdapter(),
+    receiptParserPort: new DemoReceiptParserAdapter(store),
+    accountDataPort: new DemoAccountDataAdapter(store),
+    reminderPreferencesRepository: new DemoReminderPreferencesRepository(store),
+    notificationSchedulerPort: new DemoNotificationSchedulerAdapter(store),
+  });
+}
+
+export function createAppContainer(env: AppEnvConfig = parseClientEnv()): AppContainer {
+  if (env.demoMode) {
+    return createDemoAppContainer(env);
+  }
+
+  const logger = new StructuredLogger();
+  const supabase = createSupabaseClient(env);
+
+  const receiptRepository = new SupabaseReceiptRepository(supabase);
+  const receiptStoragePort = new SupabaseReceiptStorageAdapter(supabase);
+
+  return wireUseCases({
+    env,
+    logger,
+    authPort: new SupabaseAuthAdapter(supabase),
+    householdRepository: new SupabaseHouseholdRepository(supabase),
+    inventoryRepository: new SupabaseInventoryRepository(supabase),
+    shoppingRepository: new SupabaseShoppingRepository(supabase),
+    receiptRepository,
+    receiptStoragePort,
+    receiptParserPort:
+      env.ocrProviderMode === 'stub'
+        ? new StubReceiptParserAdapter(supabase)
+        : new EdgeFunctionReceiptParserAdapter(supabase),
+    accountDataPort: new SupabaseAccountDataAdapter(
+      supabase,
+      receiptRepository,
+      receiptStoragePort,
+    ),
+    reminderPreferencesRepository: new LocalReminderPreferencesRepository(),
+    notificationSchedulerPort: new ExpoNotificationSchedulerAdapter(),
+  });
+}

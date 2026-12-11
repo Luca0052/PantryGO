@@ -1,0 +1,121 @@
+import React, { useEffect } from 'react';
+import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
+import * as Notifications from 'expo-notifications';
+import { Stack, useRouter, useSegments } from 'expo-router';
+import { InAppNotificationBanner } from '../presentation/components/notifications/InAppNotificationBanner';
+import { Button } from '../presentation/components/ui/Button';
+import { AppProvider, useAppContext } from '../presentation/context/AppContext';
+import { colors, spacing, typography } from '../presentation/theme/tokens';
+
+function RootNavigator(): React.JSX.Element {
+  const { container, session, household, isInitializing, configError, enableDemoMode } =
+    useAppContext();
+  const segments = useSegments();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (isInitializing || configError) {
+      return;
+    }
+
+    const inAuthGroup = segments[0] === '(auth)';
+    if (!session && !inAuthGroup) {
+      router.replace('/(auth)/login');
+    } else if (session && inAuthGroup) {
+      router.replace('/(tabs)');
+    }
+  }, [session, isInitializing, configError, segments, router]);
+
+  useEffect(() => {
+    if (!container || !household) {
+      return;
+    }
+    void container.syncExpirationReminders.syncSilently(household.id);
+  }, [container, household]);
+
+  useEffect(() => {
+    if (Platform.OS === 'web') {
+      return;
+    }
+    const subscription = Notifications.addNotificationResponseReceivedListener(() => {
+      router.push('/(tabs)/kitchen');
+    });
+    return () => {
+      subscription.remove();
+    };
+  }, [router]);
+
+  if (configError) {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.errorTitle}>Modo Supabase sin configurar</Text>
+        <Text style={styles.errorText}>
+          No encontramos las variables de Supabase en .env ({configError}). Podés probar toda la
+          aplicación ahora mismo usando el Modo Demo local en memoria.
+        </Text>
+        <Button label="Probar Modo Demo local" onPress={enableDemoMode} />
+      </View>
+    );
+  }
+
+  if (isInitializing) {
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator size="large" color={colors.primary} />
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.root}>
+      <InAppNotificationBanner onOpenKitchen={() => router.push('/(tabs)/kitchen')} />
+      <Stack
+        screenOptions={{
+          headerTintColor: colors.primary,
+          headerStyle: { backgroundColor: colors.surface },
+        }}
+      >
+        <Stack.Screen name="(auth)" options={{ headerShown: false }} />
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="inventory/add" options={{ title: 'Agregar alimento' }} />
+        <Stack.Screen name="inventory/[id]" options={{ title: 'Editar alimento' }} />
+        <Stack.Screen name="receipt/capture" options={{ title: 'Escanear ticket' }} />
+        <Stack.Screen name="receipt/review/[id]" options={{ title: 'Revisar ticket' }} />
+      </Stack>
+    </View>
+  );
+}
+
+export default function RootLayout(): React.JSX.Element {
+  return (
+    <AppProvider>
+      <RootNavigator />
+    </AppProvider>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
+  center: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: spacing.xl,
+    gap: spacing.md,
+    backgroundColor: colors.background,
+  },
+  errorTitle: {
+    fontSize: typography.subtitle,
+    fontWeight: '700',
+    color: colors.textPrimary,
+    textAlign: 'center',
+  },
+  errorText: {
+    fontSize: typography.caption,
+    color: colors.textSecondary,
+    textAlign: 'center',
+    maxWidth: 420,
+  },
+});

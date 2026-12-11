@@ -1,0 +1,187 @@
+import React, { useState } from 'react';
+import { Image, StyleSheet, Text, View } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
+import { useRouter } from 'expo-router';
+import { Button } from '../../presentation/components/ui/Button';
+import { ErrorBanner } from '../../presentation/components/ui/ErrorBanner';
+import { useAppContext } from '../../presentation/context/AppContext';
+import { presentErrorMessage } from '../../presentation/errors/presentError';
+import { esAR } from '../../presentation/i18n/esAR';
+import { colors, radii, spacing, typography } from '../../presentation/theme/tokens';
+import { parsePresentationInput, receiptCaptureSchema } from '../../presentation/validation/inputSchemas';
+
+interface SelectedImageAsset {
+  readonly uri: string;
+  readonly mimeType: string;
+  readonly fileSize: number;
+  readonly idempotencyKey: string;
+}
+
+const DEMO_SAMPLE_RECEIPT_URI =
+  'data:image/svg+xml;utf8,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240"><rect width="100%" height="100%" fill="#ffffff"/><text x="24" y="40" font-family="monospace" font-size="16" fill="#16241B">SUPERMERCADO DEMO AR</text><text x="24" y="84" font-family="monospace" font-size="14" fill="#16241B">LECHE DESC 1L      $1550</text><text x="24" y="114" font-family="monospace" font-size="14" fill="#16241B">FIDEOS MATARAZZO   $1850</text><text x="24" y="144" font-family="monospace" font-size="14" fill="#16241B">BOLSA ECOLOGICA     $350</text></svg>',
+  );
+
+export default function ReceiptCaptureScreen(): React.JSX.Element {
+  const { container, household, isDemoMode } = useAppContext();
+  const router = useRouter();
+
+  const [asset, setAsset] = useState<SelectedImageAsset | null>(null);
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const handleAssetSelection = (result: ImagePicker.ImagePickerResult): void => {
+    if (result.canceled || !result.assets[0]) {
+      return;
+    }
+    const picked = result.assets[0];
+    setErrorMessage(null);
+    setAsset({
+      uri: picked.uri,
+      mimeType: picked.mimeType ?? 'image/jpeg',
+      fileSize: picked.fileSize ?? 0,
+      idempotencyKey: `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+    });
+  };
+
+  const pickFromLibrary = async (): Promise<void> => {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      setErrorMessage('Necesitamos permiso para acceder a tus imágenes.');
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.85,
+      exif: false,
+    });
+    handleAssetSelection(result);
+  };
+
+  const takePhoto = async (): Promise<void> => {
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permission.granted) {
+      setErrorMessage('Necesitamos permiso para usar la cámara.');
+      return;
+    }
+    const result = await ImagePicker.launchCameraAsync({
+      mediaTypes: ['images'],
+      quality: 0.85,
+      exif: false,
+    });
+    handleAssetSelection(result);
+  };
+
+  const selectDemoSample = (): void => {
+    setErrorMessage(null);
+    setAsset({
+      uri: DEMO_SAMPLE_RECEIPT_URI,
+      mimeType: 'image/png',
+      fileSize: 2048,
+      idempotencyKey: `demo-${Date.now()}`,
+    });
+  };
+
+  const handleUploadAndProcess = async (): Promise<void> => {
+    if (!container || !household || !asset) return;
+    setErrorMessage(null);
+    setIsProcessing(true);
+    try {
+      const validated = parsePresentationInput(receiptCaptureSchema, {
+        localUri: asset.uri,
+        mimeType: asset.mimeType,
+        fileSizeBytes: asset.fileSize > 0 ? asset.fileSize : 1,
+      });
+
+      const receipt = await container.uploadAndProcessReceipt.execute({
+        householdId: household.id,
+        localUri: validated.localUri,
+        mimeType: validated.mimeType,
+        fileSizeBytes: validated.fileSizeBytes,
+        idempotencyKey: asset.idempotencyKey,
+      });
+
+      router.replace(`/receipt/review/${receipt.id}`);
+    } catch (error) {
+      setErrorMessage(presentErrorMessage(error));
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  return (
+    <View style={styles.screen}>
+      <Text style={styles.title}>{esAR.receipts.captureTitle}</Text>
+      <Text style={styles.subtitle}>
+        Subí una foto clara del ticket. Vas a poder revisar y corregir cada producto antes de
+        sumarlo a Mi cocina.
+      </Text>
+
+      <ErrorBanner message={errorMessage} />
+
+      <View style={styles.buttonRow}>
+        <Button label="Tomar foto" onPress={() => void takePhoto()} style={styles.flexButton} />
+        <Button
+          label="Elegir imagen"
+          variant="secondary"
+          onPress={() => void pickFromLibrary()}
+          style={styles.flexButton}
+        />
+      </View>
+
+      {isDemoMode ? (
+        <Button
+          label="Usar ticket de ejemplo (Demo)"
+          variant="secondary"
+          onPress={selectDemoSample}
+        />
+      ) : null}
+
+      {asset ? (
+        <View style={styles.previewBox}>
+          <Image source={{ uri: asset.uri }} style={styles.previewImage} resizeMode="contain" />
+          <Button
+            label={isProcessing ? 'Procesando ticket...' : 'Procesar ticket'}
+            loading={isProcessing}
+            onPress={() => void handleUploadAndProcess()}
+          />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: colors.background,
+    padding: spacing.lg,
+    gap: spacing.md,
+  },
+  title: {
+    fontSize: typography.title,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  subtitle: {
+    fontSize: typography.caption,
+    color: colors.textSecondary,
+  },
+  buttonRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  flexButton: {
+    flex: 1,
+  },
+  previewBox: {
+    flex: 1,
+    gap: spacing.md,
+  },
+  previewImage: {
+    flex: 1,
+    borderRadius: radii.lg,
+    backgroundColor: colors.surfaceMuted,
+  },
+});
