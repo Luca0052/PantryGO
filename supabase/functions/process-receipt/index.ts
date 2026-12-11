@@ -1,6 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.47.10';
 import {
   GeminiReceiptInterpreter,
+  inferLikelyLocation,
   LOW_CONFIDENCE_THRESHOLD,
   OpenAiCompatibleReceiptInterpreter,
   ReceiptInterpreter,
@@ -169,7 +170,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         confirmed_name: item.name,
         confirmed_quantity: item.quantity,
         confirmed_unit: item.unit,
-        confirmed_location: 'pantry',
+        confirmed_location: inferLikelyLocation(item.name ?? item.raw_line),
       };
     });
 

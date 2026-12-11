@@ -1,6 +1,32 @@
 export const ALLOWED_UNITS = ['unidad', 'kg', 'g', 'L', 'ml', 'paquete'] as const;
 export type AllowedUnit = (typeof ALLOWED_UNITS)[number];
 
+export type StorageLocation = 'fridge' | 'freezer' | 'pantry' | 'other';
+
+export function inferLikelyLocation(nameOrLine: string | null): StorageLocation {
+  if (!nameOrLine) return 'pantry';
+  const normalized = nameOrLine
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  if (['bolsa', 'detergente', 'lavandina', 'jabon', 'servilleta', 'papel'].some((k) => normalized.includes(k))) {
+    return 'other';
+  }
+  if (['congelad', 'helado', 'freezer', 'medallon', 'hielo'].some((k) => normalized.includes(k))) {
+    return 'freezer';
+  }
+  if (
+    ['leche', 'yogur', 'queso', 'manteca', 'crema', 'jamon', 'pollo', 'carne', 'huevo', 'tapa', 'tomate', 'lechuga'].some(
+      (k) => normalized.includes(k),
+    )
+  ) {
+    return 'fridge';
+  }
+  return 'pantry';
+}
+
 export const LOW_CONFIDENCE_THRESHOLD = 0.7;
 
 export interface ParsedReceiptLine {
