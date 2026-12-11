@@ -215,13 +215,13 @@ export default function KitchenScreen(): React.JSX.Element {
         <View style={styles.quickActions}>
           <Button
             label="Agregar"
-            onPress={() => router.push('/inventory/add')}
+            onPress={() => router.navigate('/inventory/add')}
             style={styles.halfButton}
           />
           <Button
             label="Escanear ticket"
             variant="secondary"
-            onPress={() => router.push('/receipt/capture')}
+            onPress={() => router.navigate('/receipt/capture')}
             style={styles.halfButton}
           />
         </View>
@@ -247,7 +247,7 @@ export default function KitchenScreen(): React.JSX.Element {
             referenceDateIso={todayIso}
             isEssential={essentialNames.has(normalizeProductName(item.name))}
             onConsume={handlePressConsume}
-            onEdit={(target) => router.push(`/inventory/${target.id}`)}
+            onEdit={(target) => router.navigate(`/inventory/${target.id}`)}
             onToggleEssential={handleToggleEssential}
             onQuickDecrement={(target) => runConsume(target, 1)}
             onQuickIncrement={handleQuickIncrement}

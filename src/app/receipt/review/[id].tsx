@@ -11,10 +11,12 @@ import { Button } from '../../../presentation/components/ui/Button';
 import { ErrorBanner } from '../../../presentation/components/ui/ErrorBanner';
 import { useAppContext } from '../../../presentation/context/AppContext';
 import { presentErrorMessage } from '../../../presentation/errors/presentError';
+import { useBlockHardwareBack } from '../../../presentation/hooks/useBlockHardwareBack';
 import { esAR } from '../../../presentation/i18n/esAR';
 import { colors, radii, spacing, typography } from '../../../presentation/theme/tokens';
 
 export default function ReceiptReviewScreen(): React.JSX.Element {
+  useBlockHardwareBack();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { container, household } = useAppContext();
   const router = useRouter();

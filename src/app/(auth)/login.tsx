@@ -67,14 +67,14 @@ export default function LoginScreen(): React.JSX.Element {
         <Button
           label={esAR.auth.forgotPassword}
           variant="ghost"
-          onPress={() => router.push('/(auth)/forgot-password')}
+          onPress={() => router.replace('/(auth)/forgot-password')}
           style={styles.secondaryAction}
         />
 
         <Button
           label={esAR.auth.goToRegister}
           variant="ghost"
-          onPress={() => router.push('/(auth)/register')}
+          onPress={() => router.replace('/(auth)/register')}
         />
       </ScrollView>
     </KeyboardAvoidingView>

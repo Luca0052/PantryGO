@@ -15,6 +15,7 @@ import { ErrorBanner } from '../../presentation/components/ui/ErrorBanner';
 import { TextField } from '../../presentation/components/ui/TextField';
 import { useAppContext } from '../../presentation/context/AppContext';
 import { presentErrorMessage } from '../../presentation/errors/presentError';
+import { useBlockHardwareBack } from '../../presentation/hooks/useBlockHardwareBack';
 import { esAR } from '../../presentation/i18n/esAR';
 import { colors, radii, spacing, typography } from '../../presentation/theme/tokens';
 
@@ -26,6 +27,7 @@ type RecoveryPhase =
   | { readonly kind: 'invalid'; readonly message: string };
 
 export default function ResetPasswordScreen(): React.JSX.Element {
+  useBlockHardwareBack();
   const { beginPasswordRecovery, completePasswordReset } = useAppContext();
   const router = useRouter();
   const { link } = useLocalSearchParams<{ link?: string }>();
@@ -134,6 +136,13 @@ export default function ResetPasswordScreen(): React.JSX.Element {
           loading={isSubmitting}
           onPress={() => void handleSave()}
         />
+
+        <Button
+          label={esAR.auth.backToLogin}
+          variant="ghost"
+          onPress={() => router.replace('/(auth)/login')}
+          style={styles.secondaryAction}
+        />
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -176,5 +185,8 @@ const styles = StyleSheet.create({
   help: {
     fontSize: typography.caption,
     color: colors.textSecondary,
+  },
+  secondaryAction: {
+    marginTop: spacing.md,
   },
 });

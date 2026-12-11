@@ -6,6 +6,7 @@ import { Button } from '../../presentation/components/ui/Button';
 import { ErrorBanner } from '../../presentation/components/ui/ErrorBanner';
 import { useAppContext } from '../../presentation/context/AppContext';
 import { presentErrorMessage } from '../../presentation/errors/presentError';
+import { useBlockHardwareBack } from '../../presentation/hooks/useBlockHardwareBack';
 import { esAR } from '../../presentation/i18n/esAR';
 import { colors, radii, spacing, typography } from '../../presentation/theme/tokens';
 import { parsePresentationInput, receiptCaptureSchema } from '../../presentation/validation/inputSchemas';
@@ -24,6 +25,7 @@ const DEMO_SAMPLE_RECEIPT_URI =
   );
 
 export default function ReceiptCaptureScreen(): React.JSX.Element {
+  useBlockHardwareBack();
   const { container, household, isDemoMode } = useAppContext();
   const router = useRouter();
 

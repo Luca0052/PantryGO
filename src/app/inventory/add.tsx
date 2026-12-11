@@ -8,9 +8,11 @@ import {
   InventoryFormExtraOptions,
 } from '../../presentation/components/inventory/InventoryForm';
 import { useAppContext } from '../../presentation/context/AppContext';
+import { useBlockHardwareBack } from '../../presentation/hooks/useBlockHardwareBack';
 import { colors } from '../../presentation/theme/tokens';
 
 export default function AddInventoryScreen(): React.JSX.Element {
+  useBlockHardwareBack();
   const { container, household } = useAppContext();
   const router = useRouter();
   const [isSubmitting, setIsSubmitting] = useState(false);

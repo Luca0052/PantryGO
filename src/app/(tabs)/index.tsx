@@ -67,12 +67,12 @@ export default function HomeScreen(): React.JSX.Element {
       <View style={styles.ctaStack}>
         <Button
           label={esAR.home.scanReceiptCta}
-          onPress={() => router.push('/receipt/capture')}
+          onPress={() => router.navigate('/receipt/capture')}
         />
         <Button
           label={esAR.home.addFoodCta}
           variant="secondary"
-          onPress={() => router.push('/inventory/add')}
+          onPress={() => router.navigate('/inventory/add')}
         />
       </View>
 

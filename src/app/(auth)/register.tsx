@@ -14,12 +14,14 @@ import { ErrorBanner } from '../../presentation/components/ui/ErrorBanner';
 import { TextField } from '../../presentation/components/ui/TextField';
 import { useAppContext } from '../../presentation/context/AppContext';
 import { presentErrorMessage } from '../../presentation/errors/presentError';
+import { useBlockHardwareBack } from '../../presentation/hooks/useBlockHardwareBack';
 import { esAR } from '../../presentation/i18n/esAR';
 import { colors, radii, spacing, typography } from '../../presentation/theme/tokens';
 
 type HouseholdSetupMode = 'create' | 'join';
 
 export default function RegisterScreen(): React.JSX.Element {
+  useBlockHardwareBack();
   const { signUp, demoSampleInviteCode } = useAppContext();
   const router = useRouter();
   const [setupMode, setSetupMode] = useState<HouseholdSetupMode>('create');
@@ -155,7 +157,7 @@ export default function RegisterScreen(): React.JSX.Element {
         <Button
           label={esAR.auth.goToLogin}
           variant="ghost"
-          onPress={() => router.back()}
+          onPress={() => router.replace('/(auth)/login')}
           style={styles.secondaryAction}
         />
       </ScrollView>

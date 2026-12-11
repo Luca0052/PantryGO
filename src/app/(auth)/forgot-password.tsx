@@ -6,10 +6,12 @@ import { ErrorBanner } from '../../presentation/components/ui/ErrorBanner';
 import { TextField } from '../../presentation/components/ui/TextField';
 import { useAppContext } from '../../presentation/context/AppContext';
 import { presentErrorMessage } from '../../presentation/errors/presentError';
+import { useBlockHardwareBack } from '../../presentation/hooks/useBlockHardwareBack';
 import { esAR } from '../../presentation/i18n/esAR';
 import { colors, radii, spacing, typography } from '../../presentation/theme/tokens';
 
 export default function ForgotPasswordScreen(): React.JSX.Element {
+  useBlockHardwareBack();
   const { requestPasswordReset, demoRecoveryLink } = useAppContext();
   const router = useRouter();
   const [email, setEmail] = useState('');
@@ -67,7 +69,7 @@ export default function ForgotPasswordScreen(): React.JSX.Element {
             label="Simular apertura del enlace del correo (demo)"
             variant="secondary"
             onPress={() =>
-              router.push({
+              router.replace({
                 pathname: '/(auth)/reset-password',
                 params: { link: demoRecoveryLink },
               })

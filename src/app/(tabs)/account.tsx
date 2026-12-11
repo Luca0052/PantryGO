@@ -317,7 +317,7 @@ export default function AccountScreen(): React.JSX.Element {
                     <Button
                       label="Revisar"
                       variant="secondary"
-                      onPress={() => router.push(`/receipt/review/${receipt.id}`)}
+                      onPress={() => router.navigate(`/receipt/review/${receipt.id}`)}
                     />
                   ) : null}
                   <Button

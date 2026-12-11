@@ -7,6 +7,7 @@ import { colors } from '../../presentation/theme/tokens';
 export default function TabsLayout(): React.JSX.Element {
   return (
     <Tabs
+      backBehavior="none"
       screenOptions={{
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.textSecondary,

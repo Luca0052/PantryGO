@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { Stack, useRouter, useSegments } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { InAppNotificationBanner } from '../presentation/components/notifications/InAppNotificationBanner';
 import { Button } from '../presentation/components/ui/Button';
 import { AppProvider, useAppContext } from '../presentation/context/AppContext';
@@ -41,7 +42,7 @@ function RootNavigator(): React.JSX.Element {
       return;
     }
     const subscription = Notifications.addNotificationResponseReceivedListener(() => {
-      router.push('/(tabs)/kitchen');
+      router.navigate('/(tabs)/kitchen');
     });
     return () => {
       subscription.remove();
@@ -71,19 +72,35 @@ function RootNavigator(): React.JSX.Element {
 
   return (
     <View style={styles.root}>
-      <InAppNotificationBanner onOpenKitchen={() => router.push('/(tabs)/kitchen')} />
+      <StatusBar style="dark" />
+      <InAppNotificationBanner onOpenKitchen={() => router.navigate('/(tabs)/kitchen')} />
       <Stack
         screenOptions={{
           headerTintColor: colors.primary,
           headerStyle: { backgroundColor: colors.surface },
+          headerTitleStyle: { color: colors.textPrimary, fontWeight: '700' },
+          headerShadowVisible: false,
+          gestureEnabled: false,
         }}
       >
-        <Stack.Screen name="(auth)" options={{ headerShown: false }} />
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="inventory/add" options={{ title: 'Agregar alimento' }} />
-        <Stack.Screen name="inventory/[id]" options={{ title: 'Editar alimento' }} />
-        <Stack.Screen name="receipt/capture" options={{ title: 'Escanear ticket' }} />
-        <Stack.Screen name="receipt/review/[id]" options={{ title: 'Revisar ticket' }} />
+        <Stack.Screen name="(auth)" options={{ headerShown: false, gestureEnabled: false }} />
+        <Stack.Screen name="(tabs)" options={{ headerShown: false, gestureEnabled: false }} />
+        <Stack.Screen
+          name="inventory/add"
+          options={{ title: 'Agregar alimento', gestureEnabled: false }}
+        />
+        <Stack.Screen
+          name="inventory/[id]"
+          options={{ title: 'Editar alimento', gestureEnabled: false }}
+        />
+        <Stack.Screen
+          name="receipt/capture"
+          options={{ title: 'Escanear ticket', gestureEnabled: false }}
+        />
+        <Stack.Screen
+          name="receipt/review/[id]"
+          options={{ title: 'Revisar ticket', gestureEnabled: false }}
+        />
       </Stack>
     </View>
   );
