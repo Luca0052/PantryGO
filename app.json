@@ -1,0 +1,40 @@
+{
+  "expo": {
+    "name": "PANTRYGO",
+    "slug": "pantrygo",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "pantrygo",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.pantrygo.app"
+    },
+    "android": {
+      "package": "com.pantrygo.app",
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.READ_MEDIA_IMAGES"
+      ]
+    },
+    "web": {
+      "bundler": "metro"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-notifications",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "PANTRYGO necesita acceder a tus fotos para subir tickets de compra.",
+          "cameraPermission": "PANTRYGO necesita usar la cámara para fotografiar tus tickets de compra."
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}
