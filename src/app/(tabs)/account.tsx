@@ -66,6 +66,7 @@ export default function AccountScreen(): React.JSX.Element {
   const [snackbarMessage, setSnackbarMessage] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const [isTestingReminder, setIsTestingReminder] = useState(false);
+  const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
   const [receiptToDelete, setReceiptToDelete] = useState<string | null>(null);
   const [memberToRemove, setMemberToRemove] = useState<HouseholdMemberSummary | null>(null);
   const [confirmLeaveHousehold, setConfirmLeaveHousehold] = useState(false);
@@ -131,6 +132,26 @@ export default function AccountScreen(): React.JSX.Element {
       setErrorMessage(presentErrorMessage(error));
     } finally {
       setIsTestingReminder(false);
+    }
+  };
+
+  const handleCheckAppUpdate = async (): Promise<void> => {
+    if (!container) return;
+    setErrorMessage(null);
+    setIsCheckingUpdate(true);
+    try {
+      const result = await container.appUpdates.execute();
+      if (result.status === 'not_supported') {
+        setSnackbarMessage(
+          'Las actualizaciones remotas funcionan en el APK instalado en tu celular.',
+        );
+      } else if (result.status === 'up_to_date') {
+        setSnackbarMessage('Ya tenés la última versión instalada.');
+      }
+    } catch (error) {
+      setErrorMessage(presentErrorMessage(error));
+    } finally {
+      setIsCheckingUpdate(false);
     }
   };
 
@@ -235,6 +256,12 @@ export default function AccountScreen(): React.JSX.Element {
           {isDemoMode ? (
             <Text style={styles.demoBadge}>Modo Demo local activo (datos en memoria)</Text>
           ) : null}
+          <Button
+            label="Buscar actualizaciones de la app"
+            variant="secondary"
+            loading={isCheckingUpdate}
+            onPress={() => void handleCheckAppUpdate()}
+          />
         </View>
 
         {household ? (

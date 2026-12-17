@@ -31,6 +31,11 @@ import { ShoppingItem, ShoppingList } from '../../domain/entities/ShoppingList';
 import { UserSession } from '../../domain/entities/User';
 import { UnauthorizedError, ValidationError } from '../../domain/errors/AppError';
 import { AccountDataPort } from '../../domain/ports/AccountDataPort';
+import {
+  AppUpdateActionOutcome,
+  AppUpdatePort,
+  AppUpdateStatusInfo,
+} from '../../domain/ports/AppUpdatePort';
 import { AuthCredentials, AuthPort, SignUpInput, SignUpOutcome } from '../../domain/ports/AuthPort';
 import {
   EssentialItemsRepository,
@@ -1013,5 +1018,21 @@ export class DemoNotificationSchedulerAdapter implements NotificationSchedulerPo
     ) {
       new window.Notification(digest.title, { body: digest.body });
     }
+  }
+}
+
+export class DemoAppUpdateAdapter implements AppUpdatePort {
+  getStatusInfo(): AppUpdateStatusInfo {
+    return {
+      isSupported: false,
+      channel: 'demo',
+      runtimeVersion: '1.0.0',
+      currentUpdateId: null,
+      isEmbeddedLaunch: true,
+    };
+  }
+
+  async checkAndApplyUpdate(): Promise<AppUpdateActionOutcome> {
+    return { status: 'not_supported' };
   }
 }

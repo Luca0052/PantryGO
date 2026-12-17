@@ -17,7 +17,9 @@ import { GetReceiptReviewUseCase } from '../../application/use-cases/receipts/Ge
 import { UploadAndProcessReceiptUseCase } from '../../application/use-cases/receipts/UploadAndProcessReceiptUseCase';
 import { GetShoppingListUseCase } from '../../application/use-cases/shopping/GetShoppingListUseCase';
 import { ManageShoppingItemUseCase } from '../../application/use-cases/shopping/ManageShoppingItemUseCase';
+import { CheckAndApplyAppUpdateUseCase } from '../../application/use-cases/updates/CheckAndApplyAppUpdateUseCase';
 import { AccountDataPort } from '../../domain/ports/AccountDataPort';
+import { AppUpdatePort } from '../../domain/ports/AppUpdatePort';
 import { AuthPort } from '../../domain/ports/AuthPort';
 import { EssentialItemsRepository } from '../../domain/ports/EssentialItemsRepository';
 import {
@@ -38,6 +40,7 @@ import { AppEnvConfig, createDemoEnvConfig, parseClientEnv } from '../config/env
 import {
   DemoAccountDataAdapter,
   DemoActiveHouseholdPreferenceAdapter,
+  DemoAppUpdateAdapter,
   DemoAuthAdapter,
   DemoEssentialItemsRepository,
   DemoHouseholdRepository,
@@ -66,6 +69,7 @@ import { SupabaseInventoryRepository } from '../supabase/SupabaseInventoryReposi
 import { SupabaseReceiptRepository } from '../supabase/SupabaseReceiptRepository';
 import { SupabaseReceiptStorageAdapter } from '../supabase/SupabaseReceiptStorageAdapter';
 import { SupabaseShoppingRepository } from '../supabase/SupabaseShoppingRepository';
+import { ExpoUpdatesAdapter } from '../updates/ExpoUpdatesAdapter';
 
 export interface AppContainer {
   readonly env: AppEnvConfig;
@@ -88,6 +92,7 @@ export interface AppContainer {
   readonly discardOrDeleteReceipt: DiscardOrDeleteReceiptUseCase;
   readonly syncExpirationReminders: SyncExpirationRemindersUseCase;
   readonly manageExpirationReminders: ManageExpirationRemindersUseCase;
+  readonly appUpdates: CheckAndApplyAppUpdateUseCase;
 }
 
 interface PortDependencies {
@@ -105,6 +110,7 @@ interface PortDependencies {
   readonly accountDataPort: AccountDataPort;
   readonly reminderPreferencesRepository: ReminderPreferencesRepository;
   readonly notificationSchedulerPort: NotificationSchedulerPort;
+  readonly appUpdatePort: AppUpdatePort;
 }
 
 function wireUseCases(deps: PortDependencies): AppContainer {
@@ -221,6 +227,7 @@ function wireUseCases(deps: PortDependencies): AppContainer {
     ),
     syncExpirationReminders,
     manageExpirationReminders,
+    appUpdates: new CheckAndApplyAppUpdateUseCase(deps.appUpdatePort, deps.logger),
   };
 }
 
@@ -246,6 +253,7 @@ export function createDemoAppContainer(
     accountDataPort: new DemoAccountDataAdapter(store),
     reminderPreferencesRepository: new DemoReminderPreferencesRepository(store),
     notificationSchedulerPort: new DemoNotificationSchedulerAdapter(store),
+    appUpdatePort: new DemoAppUpdateAdapter(),
   });
 }
 
@@ -282,5 +290,6 @@ export function createAppContainer(env: AppEnvConfig = parseClientEnv()): AppCon
     ),
     reminderPreferencesRepository: new LocalReminderPreferencesRepository(),
     notificationSchedulerPort: new ExpoNotificationSchedulerAdapter(),
+    appUpdatePort: new ExpoUpdatesAdapter(),
   });
 }

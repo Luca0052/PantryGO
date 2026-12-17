@@ -78,6 +78,11 @@ Para generar un `.apk` directo (sin Google Play) conectado a tu proyecto Supabas
    npx --yes eas-cli@latest build -p android --profile preview
    ```
 4. Escaneá el código QR o abrí el enlace del artefacto `.apk` desde cada teléfono Android para instalarlo.
+5. Para enviar cambios futuros de interfaz/lógica **sin volver a instalar el `.apk`** (actualización OTA con EAS Update):
+   ```bash
+   npx --yes eas-cli@latest update --channel preview --message "Descripción del cambio"
+   ```
+   Los celulares con el `.apk` instalado reciben el cambio al reabrir la app o tocando **"Buscar actualizaciones de la app"** en la pestaña **Cuenta**.
 
 ## Comandos de verificación
 
