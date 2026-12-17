@@ -9,11 +9,15 @@ import {
   View,
 } from 'react-native';
 import { HouseholdSharingOverview } from '../../../application/use-cases/households/ManageHouseholdSharingUseCase';
+import { InviteAccessDuration } from '../../../domain/constants/pantryConstants';
 import {
   formatInviteCodeForDisplay,
+  HouseholdInvite,
   HouseholdMemberSummary,
 } from '../../../domain/entities/Household';
 import { colors, radii, spacing, typography } from '../../theme/tokens';
+import { formatDisplayDate } from '../inventory/InventoryCard';
+import { ActionDialog } from '../ui/ActionDialog';
 import { Button } from '../ui/Button';
 
 interface HouseholdSharingCardProps {
@@ -22,11 +26,42 @@ interface HouseholdSharingCardProps {
   readonly overview: HouseholdSharingOverview | null;
   readonly demoSampleInviteCode: string | null;
   readonly onSwitchHousehold: (householdId: string) => Promise<void>;
-  readonly onGenerateInvite: () => Promise<void>;
+  readonly onGenerateInvite: (duration: InviteAccessDuration) => Promise<void>;
   readonly onRevokeInvite: (inviteId: string) => Promise<void>;
   readonly onJoinWithCode: (rawCode: string) => Promise<void>;
   readonly onRequestRemoveMember: (member: HouseholdMemberSummary) => void;
   readonly onRequestLeaveHousehold: () => void;
+}
+
+function describeDurationLabel(duration: InviteAccessDuration | undefined): string {
+  switch (duration) {
+    case '1_day':
+      return '1 día';
+    case '1_month':
+      return '1 mes';
+    case 'unlimited':
+    default:
+      return 'Indefinido';
+  }
+}
+
+function describeInviteSummary(invite: HouseholdInvite): string {
+  const durationLabel = describeDurationLabel(invite.accessDuration);
+  if (!invite.expiresAt || invite.accessDuration === 'unlimited') {
+    return `Duración: ${durationLabel} (sin vencimiento) · Pasalo por WhatsApp`;
+  }
+  const isoDate = invite.expiresAt.slice(0, 10);
+  return `Duración: ${durationLabel} · Vence ${formatDisplayDate(isoDate)} · Pasalo por WhatsApp`;
+}
+
+function describeMemberRoleBadge(member: HouseholdMemberSummary): string {
+  if (member.role === 'owner') {
+    return 'Propietario';
+  }
+  if (!member.accessExpiresAt) {
+    return 'Miembro · Indefinido';
+  }
+  return `Miembro · Hasta ${formatDisplayDate(member.accessExpiresAt.slice(0, 10))}`;
 }
 
 export function HouseholdSharingCard({
@@ -44,13 +79,20 @@ export function HouseholdSharingCard({
   const [joinCode, setJoinCode] = useState('');
   const [isBusy, setIsBusy] = useState(false);
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
+  const [showDurationPicker, setShowDurationPicker] = useState(false);
 
   const isOwner = overview?.currentUserRole === 'owner';
   const activeInvite = overview?.activeInvite ?? null;
 
-  const handleShareOrCopyCode = async (rawCode: string): Promise<void> => {
-    const formatted = formatInviteCodeForDisplay(rawCode);
-    const shareText = `Sumate a "${activeHouseholdName}" en PANTRYGO con este código (válido 48 hs): ${formatted}`;
+  const handleShareOrCopyCode = async (invite: HouseholdInvite): Promise<void> => {
+    const formatted = formatInviteCodeForDisplay(invite.code);
+    const durationText =
+      invite.accessDuration === '1_day'
+        ? 'acceso por 1 día'
+        : invite.accessDuration === '1_month'
+          ? 'acceso por 1 mes'
+          : 'acceso indefinido';
+    const shareText = `Sumate a "${activeHouseholdName}" en PANTRYGO (${durationText}) con este código: ${formatted}`;
 
     if (Platform.OS === 'web') {
       if (typeof navigator !== 'undefined' && navigator.clipboard) {
@@ -73,6 +115,10 @@ export function HouseholdSharingCard({
     } finally {
       setIsBusy(false);
     }
+  };
+
+  const selectDurationAndGenerate = (duration: InviteAccessDuration): void => {
+    void runBusy(() => onGenerateInvite(duration));
   };
 
   return (
@@ -120,9 +166,7 @@ export function HouseholdSharingCard({
                   {label}
                   {isMe ? ' (vos)' : ''}
                 </Text>
-                <Text style={styles.roleBadge}>
-                  {member.role === 'owner' ? 'Propietario' : 'Miembro'}
-                </Text>
+                <Text style={styles.roleBadge}>{describeMemberRoleBadge(member)}</Text>
               </View>
               {isOwner && !isMe ? (
                 <Pressable
@@ -141,21 +185,25 @@ export function HouseholdSharingCard({
 
       {isOwner ? (
         <View style={styles.inviteBox}>
-          <Text style={styles.subTitle}>Invitar conviviente por código (48 hs):</Text>
+          <Text style={styles.subTitle}>Invitar conviviente por código:</Text>
           {activeInvite ? (
             <>
               <Text selectable style={styles.inviteCodeText}>
                 {formatInviteCodeForDisplay(activeInvite.code)}
               </Text>
-              <Text style={styles.meta}>
-                Vence: {activeInvite.expiresAt.slice(0, 10)} · Pasalo por WhatsApp
-              </Text>
+              <Text style={styles.meta}>{describeInviteSummary(activeInvite)}</Text>
               {shareFeedback ? <Text style={styles.feedbackText}>{shareFeedback}</Text> : null}
               <View style={styles.inviteActions}>
                 <Button
                   label={Platform.OS === 'web' ? 'Copiar código' : 'Compartir código'}
-                  onPress={() => void handleShareOrCopyCode(activeInvite.code)}
+                  onPress={() => void handleShareOrCopyCode(activeInvite)}
                   style={styles.flexButton}
+                />
+                <Button
+                  label="Cambiar tiempo"
+                  variant="secondary"
+                  disabled={isBusy}
+                  onPress={() => setShowDurationPicker(true)}
                 />
                 <Button
                   label="Revocar"
@@ -170,7 +218,7 @@ export function HouseholdSharingCard({
               label="Generar código de invitación"
               variant="secondary"
               loading={isBusy}
-              onPress={() => void runBusy(onGenerateInvite)}
+              onPress={() => setShowDurationPicker(true)}
             />
           )}
         </View>
@@ -214,6 +262,30 @@ export function HouseholdSharingCard({
           onPress={onRequestLeaveHousehold}
         />
       ) : null}
+
+      <ActionDialog
+        visible={showDurationPicker}
+        title="¿Por cuánto tiempo querés compartir?"
+        message="Elegí cuánto tiempo durará el código y el acceso compartido a tu hogar para la persona invitada:"
+        actions={[
+          {
+            label: '1 día (24 horas)',
+            variant: 'secondary',
+            onPress: () => selectDurationAndGenerate('1_day'),
+          },
+          {
+            label: '1 mes (30 días)',
+            variant: 'secondary',
+            onPress: () => selectDurationAndGenerate('1_month'),
+          },
+          {
+            label: 'Indefinido (sin vencimiento)',
+            variant: 'primary',
+            onPress: () => selectDurationAndGenerate('unlimited'),
+          },
+        ]}
+        onClose={() => setShowDurationPicker(false)}
+      />
     </View>
   );
 }

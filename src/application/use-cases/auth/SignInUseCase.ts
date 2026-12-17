@@ -33,6 +33,7 @@ export class SignInUseCase {
       this.householdRepository,
       this.logger,
       this.preferencePort,
+      this.authPort,
     );
 
     this.logger.info('User signed in', {

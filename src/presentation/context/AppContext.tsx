@@ -1,6 +1,8 @@
-import React, { createContext, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import { Household } from '../../domain/entities/Household';
 import { UserSession } from '../../domain/entities/User';
+import { ForbiddenError } from '../../domain/errors/AppError';
 import {
   AppContainer,
   createAppContainer,
@@ -33,6 +35,9 @@ interface AppContextValue {
   readonly demoRecoveryLink: string | null;
   readonly demoSampleInviteCode: string | null;
   readonly configError: string | null;
+  readonly revocationNotice: string | null;
+  dismissRevocationNotice(): void;
+  handleHouseholdError(error: unknown): Promise<boolean>;
   enableDemoMode(): void;
   signIn(rawEmail: string, rawPassword: string): Promise<void>;
   signUp(input: {
@@ -70,6 +75,52 @@ export function AppProvider({ children }: { readonly children: React.ReactNode }
   const [session, setSession] = useState<UserSession | null>(null);
   const [household, setHousehold] = useState<Household | null>(null);
   const [isInitializing, setIsInitializing] = useState(true);
+  const [revocationNotice, setRevocationNotice] = useState<string | null>(null);
+  const evictingHouseholdIdRef = useRef<string | null>(null);
+
+  const dismissRevocationNotice = useCallback(() => {
+    setRevocationNotice(null);
+  }, []);
+
+  const evictRevokedHousehold = useCallback(
+    async (revokedHouseholdId: string) => {
+      if (!container || evictingHouseholdIdRef.current === revokedHouseholdId) {
+        return;
+      }
+      evictingHouseholdIdRef.current = revokedHouseholdId;
+      try {
+        const recovered =
+          await container.manageSession.recoverFromRevokedHousehold(revokedHouseholdId);
+        setSession(recovered?.session ?? null);
+        setHousehold(recovered?.household ?? null);
+        if (recovered) {
+          setRevocationNotice('Tu acceso al hogar compartido finalizó. Volviste a tu hogar.');
+        }
+      } catch (recoveryError) {
+        container.logger.warn('Failed to recover after household access revocation', {
+          action: 'recover_revoked_household_failed',
+          errorMessage: presentErrorMessage(recoveryError),
+        });
+      } finally {
+        evictingHouseholdIdRef.current = null;
+      }
+    },
+    [container],
+  );
+
+  const handleHouseholdError = useCallback(
+    async (error: unknown): Promise<boolean> => {
+      const isAccessDenied =
+        error instanceof ForbiddenError &&
+        (error.code === 'HOUSEHOLD_ACCESS_DENIED' || error.code === 'FORBIDDEN');
+      if (!isAccessDenied || !household) {
+        return false;
+      }
+      await evictRevokedHousehold(household.id);
+      return true;
+    },
+    [household, evictRevokedHousehold],
+  );
 
   const refreshSession = useCallback(async () => {
     if (!container) {
@@ -96,6 +147,43 @@ export function AppProvider({ children }: { readonly children: React.ReactNode }
   useEffect(() => {
     void refreshSession();
   }, [refreshSession]);
+
+  useEffect(() => {
+    if (!container || !session || !household || isInitializing) {
+      return undefined;
+    }
+
+    const activeHouseholdId = household.id;
+    let isCancelled = false;
+
+    const verifyAccess = async (): Promise<void> => {
+      try {
+        const stillHasAccess =
+          await container.manageSession.hasActiveAccessToHousehold(activeHouseholdId);
+        if (!isCancelled && !stillHasAccess) {
+          await evictRevokedHousehold(activeHouseholdId);
+        }
+      } catch {
+        // Ignore transient network hiccups during background heartbeat.
+      }
+    };
+
+    const intervalHandle = setInterval(() => {
+      void verifyAccess();
+    }, 8_000);
+
+    const appStateSubscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        void verifyAccess();
+      }
+    });
+
+    return () => {
+      isCancelled = true;
+      clearInterval(intervalHandle);
+      appStateSubscription.remove();
+    };
+  }, [container, session, household, isInitializing, evictRevokedHousehold]);
 
   const enableDemoMode = useCallback(() => {
     setConfigError(null);
@@ -227,6 +315,9 @@ export function AppProvider({ children }: { readonly children: React.ReactNode }
       demoRecoveryLink: isDemoMode ? DEMO_RECOVERY_URL : null,
       demoSampleInviteCode: isDemoMode ? DEMO_SAMPLE_INVITE_CODE : null,
       configError,
+      revocationNotice,
+      dismissRevocationNotice,
+      handleHouseholdError,
       enableDemoMode,
       signIn,
       signUp,
@@ -247,6 +338,9 @@ export function AppProvider({ children }: { readonly children: React.ReactNode }
       isInitializing,
       isDemoMode,
       configError,
+      revocationNotice,
+      dismissRevocationNotice,
+      handleHouseholdError,
       enableDemoMode,
       signIn,
       signUp,

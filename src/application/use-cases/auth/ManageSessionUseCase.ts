@@ -1,3 +1,4 @@
+import { DEFAULT_HOUSEHOLD_NAME } from '../../../domain/constants/pantryConstants';
 import { Household } from '../../../domain/entities/Household';
 import { isPlausibleEmail, UserSession } from '../../../domain/entities/User';
 import { ForbiddenError, NotFoundError, ValidationError } from '../../../domain/errors/AppError';
@@ -37,9 +38,51 @@ export class ManageSessionUseCase {
       this.householdRepository,
       this.logger,
       this.preferencePort,
+      this.authPort,
     );
 
     return { session, household };
+  }
+
+  async hasActiveAccessToHousehold(householdId: string): Promise<boolean> {
+    const session = await this.authPort.getCurrentSession();
+    if (!session) {
+      return false;
+    }
+    const membership = await this.householdRepository.getMembership(householdId, session.userId);
+    return membership !== null;
+  }
+
+  async recoverFromRevokedHousehold(
+    revokedHouseholdId: string,
+  ): Promise<CurrentSessionContext | null> {
+    const session = await this.authPort.getCurrentSession();
+    if (!session) {
+      return null;
+    }
+
+    await this.authPort.clearPendingOnboardingMetadata?.();
+
+    const activeHouseholds = (
+      await this.householdRepository.listHouseholdsForUser(session.userId)
+    ).filter((candidate) => candidate.id !== revokedHouseholdId);
+
+    const fallbackHousehold =
+      activeHouseholds[0] ??
+      (await this.householdRepository.createHouseholdWithOwner(
+        DEFAULT_HOUSEHOLD_NAME,
+        session.userId,
+      ));
+
+    await this.preferencePort?.setPreferredHouseholdId(session.userId, fallbackHousehold.id);
+
+    this.logger.info('Recovered active context after household access ended', {
+      action: 'recover_revoked_household',
+      entity: 'household',
+      entityId: fallbackHousehold.id,
+    });
+
+    return { session, household: fallbackHousehold };
   }
 
   async listMyHouseholds(): Promise<readonly Household[]> {

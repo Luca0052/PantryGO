@@ -39,7 +39,12 @@ export const MAX_NOTES_LENGTH = 500;
 export const MIN_PASSWORD_LENGTH = 8;
 export const DEFAULT_HOUSEHOLD_NAME = 'Mi hogar';
 
+export const INVITE_ACCESS_DURATIONS = ['1_day', '1_month', 'unlimited'] as const;
+export type InviteAccessDuration = (typeof INVITE_ACCESS_DURATIONS)[number];
+
 export const INVITE_CODE_TTL_HOURS = 48;
+export const INVITE_DURATION_ONE_DAY_MS = 24 * 3_600_000;
+export const INVITE_DURATION_ONE_MONTH_MS = 30 * 24 * 3_600_000;
 export const INVITE_CODE_LENGTH = 8;
 export const INVITE_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const MIN_INVITE_CODE_LENGTH = 6;

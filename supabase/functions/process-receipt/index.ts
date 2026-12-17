@@ -96,12 +96,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
   const { data: membership } = await supabase
     .from('household_members')
-    .select('role')
+    .select('role, access_expires_at')
     .eq('household_id', householdId)
     .eq('user_id', userData.user.id)
     .maybeSingle();
 
-  if (!membership) {
+  const isMembershipExpired =
+    typeof membership?.access_expires_at === 'string' &&
+    Date.parse(membership.access_expires_at) <= Date.now();
+
+  if (!membership || isMembershipExpired) {
     return jsonResponse({ error: 'FORBIDDEN' }, 403);
   }
 

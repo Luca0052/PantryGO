@@ -83,6 +83,7 @@ export class SignUpAndCreateHouseholdUseCase {
           outcome.session.userId,
         );
 
+    await this.authPort.clearPendingOnboardingMetadata?.();
     await this.preferencePort?.setPreferredHouseholdId(outcome.session.userId, household.id);
 
     this.logger.info('User registered and household initialized', {

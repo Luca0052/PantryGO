@@ -194,6 +194,15 @@ export class SupabaseAuthAdapter implements AuthPort {
     );
   }
 
+  async clearPendingOnboardingMetadata(): Promise<void> {
+    await this.supabase.auth.updateUser({
+      data: {
+        invite_code: null,
+        household_name: null,
+      },
+    });
+  }
+
   private mapSignUpError(error: AuthError): Error {
     if (error.code === 'user_already_exists' || error.message.toLowerCase().includes('already registered')) {
       return new ConflictError('Ya existe una cuenta registrada con este correo.', 'EMAIL_ALREADY_EXISTS');

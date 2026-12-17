@@ -64,6 +64,7 @@ export interface HouseholdMemberRow {
   readonly user_id: string;
   readonly role: HouseholdRole;
   readonly created_at: string;
+  readonly access_expires_at?: string | null;
 }
 
 export interface InventoryItemRow {
@@ -157,6 +158,7 @@ export function mapHouseholdMemberRow(row: HouseholdMemberRow): HouseholdMember 
     userId: row.user_id,
     role: row.role,
     createdAt: row.created_at,
+    accessExpiresAt: row.access_expires_at ?? null,
   };
 }
 

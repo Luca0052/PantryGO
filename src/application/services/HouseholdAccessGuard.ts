@@ -27,7 +27,10 @@ export class HouseholdAccessGuard {
     const session = await this.requireSession();
     const membership = await this.householdRepository.getMembership(householdId, session.userId);
     if (!membership) {
-      throw new ForbiddenError('No tenés permiso para acceder a este hogar.');
+      throw new ForbiddenError(
+        'No tenés permiso para acceder a este hogar.',
+        'HOUSEHOLD_ACCESS_DENIED',
+      );
     }
     return { session, membership };
   }

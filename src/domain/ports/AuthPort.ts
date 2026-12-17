@@ -23,4 +23,5 @@ export interface AuthPort {
   requestPasswordReset(email: string): Promise<void>;
   startPasswordRecovery(recoveryUrl: string): Promise<void>;
   updatePassword(newPassword: string): Promise<void>;
+  clearPendingOnboardingMetadata?(): Promise<void>;
 }

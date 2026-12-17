@@ -1,8 +1,12 @@
 import {
   DEFAULT_HOUSEHOLD_NAME,
   HouseholdRole,
+  INVITE_ACCESS_DURATIONS,
   INVITE_CODE_ALPHABET,
   INVITE_CODE_LENGTH,
+  INVITE_DURATION_ONE_DAY_MS,
+  INVITE_DURATION_ONE_MONTH_MS,
+  InviteAccessDuration,
   MAX_HOUSEHOLD_NAME_LENGTH,
   MAX_INVITE_CODE_LENGTH,
   MIN_INVITE_CODE_LENGTH,
@@ -24,6 +28,7 @@ export interface HouseholdMember {
   readonly userId: string;
   readonly role: HouseholdRole;
   readonly createdAt: string;
+  readonly accessExpiresAt?: string | null;
 }
 
 export interface HouseholdMemberSummary {
@@ -31,6 +36,7 @@ export interface HouseholdMemberSummary {
   readonly displayName: string | null;
   readonly role: HouseholdRole;
   readonly joinedAt: string;
+  readonly accessExpiresAt?: string | null;
 }
 
 export interface HouseholdInvite {
@@ -38,9 +44,44 @@ export interface HouseholdInvite {
   readonly householdId: string;
   readonly code: string;
   readonly createdBy: string;
-  readonly expiresAt: string;
+  readonly expiresAt: string | null;
+  readonly accessDuration?: InviteAccessDuration;
   readonly revokedAt: string | null;
   readonly createdAt: string;
+}
+
+export function validateInviteAccessDuration(rawDuration: string): InviteAccessDuration {
+  if ((INVITE_ACCESS_DURATIONS as readonly string[]).includes(rawDuration)) {
+    return rawDuration as InviteAccessDuration;
+  }
+  throw new ValidationError(
+    'Elegí una duración válida (1 día, 1 mes o indefinido).',
+    'INVALID_INVITE_DURATION',
+  );
+}
+
+export function computeInviteExpirationIso(
+  duration: InviteAccessDuration,
+  nowMs: number = Date.now(),
+): string | null {
+  switch (duration) {
+    case '1_day':
+      return new Date(nowMs + INVITE_DURATION_ONE_DAY_MS).toISOString();
+    case '1_month':
+      return new Date(nowMs + INVITE_DURATION_ONE_MONTH_MS).toISOString();
+    case 'unlimited':
+      return null;
+  }
+}
+
+export function isMembershipActive(
+  member: { readonly accessExpiresAt?: string | null },
+  referenceIso: string,
+): boolean {
+  if (!member.accessExpiresAt) {
+    return true;
+  }
+  return Date.parse(member.accessExpiresAt) > Date.parse(referenceIso);
 }
 
 export function validateHouseholdName(rawName: string): string {
@@ -91,6 +132,9 @@ export function formatInviteCodeForDisplay(normalizedCode: string): string {
 export function isInviteActive(invite: HouseholdInvite, referenceIso: string): boolean {
   if (invite.revokedAt !== null) {
     return false;
+  }
+  if (invite.expiresAt === null) {
+    return true;
   }
   return Date.parse(invite.expiresAt) > Date.parse(referenceIso);
 }

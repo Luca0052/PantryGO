@@ -1,5 +1,6 @@
 import {
   HouseholdRole,
+  InviteAccessDuration,
   MeasurementUnit,
   ReceiptStatus,
 } from '../../src/domain/constants/pantryConstants';
@@ -10,11 +11,13 @@ import {
   validateReminderPreferences,
 } from '../../src/domain/entities/ExpirationReminder';
 import {
+  computeInviteExpirationIso,
   Household,
   HouseholdInvite,
   HouseholdMember,
   HouseholdMemberSummary,
   isInviteActive,
+  isMembershipActive,
 } from '../../src/domain/entities/Household';
 import { InventoryItem } from '../../src/domain/entities/InventoryItem';
 import { Receipt, ReceiptItem } from '../../src/domain/entities/Receipt';
@@ -137,6 +140,18 @@ export class FakeAuthPort implements AuthPort {
     }
     this.updatedPasswords.push(newPassword);
   }
+
+  async clearPendingOnboardingMetadata(): Promise<void> {
+    if (this.currentSession) {
+      this.pendingHouseholdNames.delete(this.currentSession.email);
+      this.pendingInviteCodes.delete(this.currentSession.email);
+      this.currentSession = {
+        ...this.currentSession,
+        pendingHouseholdName: null,
+        pendingInviteCode: null,
+      };
+    }
+  }
 }
 
 export class InMemoryHouseholdRepository implements HouseholdRepository {
@@ -172,14 +187,23 @@ export class InMemoryHouseholdRepository implements HouseholdRepository {
   }
 
   async listHouseholdsForUser(userId: string): Promise<readonly Household[]> {
-    const ids = new Set(this.members.filter((m) => m.userId === userId).map((m) => m.householdId));
+    const nowIso = new Date().toISOString();
+    const ids = new Set(
+      this.members
+        .filter((m) => m.userId === userId && isMembershipActive(m, nowIso))
+        .map((m) => m.householdId),
+    );
     return this.households.filter((h) => ids.has(h.id));
   }
 
   async getMembership(householdId: string, userId: string): Promise<HouseholdMember | null> {
-    return (
-      this.members.find((m) => m.householdId === householdId && m.userId === userId) ?? null
-    );
+    const nowIso = new Date().toISOString();
+    const found =
+      this.members.find((m) => m.householdId === householdId && m.userId === userId) ?? null;
+    if (!found || !isMembershipActive(found, nowIso)) {
+      return null;
+    }
+    return found;
   }
 
   async createHouseholdWithOwner(name: string, ownerUserId: string): Promise<Household> {
@@ -204,13 +228,15 @@ export class InMemoryHouseholdRepository implements HouseholdRepository {
   }
 
   async listMembers(householdId: string): Promise<readonly HouseholdMemberSummary[]> {
+    const nowIso = new Date().toISOString();
     return this.members
-      .filter((m) => m.householdId === householdId)
+      .filter((m) => m.householdId === householdId && isMembershipActive(m, nowIso))
       .map((m) => ({
         userId: m.userId,
         displayName: this.displayNames.get(m.userId) ?? null,
         role: m.role,
         joinedAt: m.createdAt,
+        accessExpiresAt: m.accessExpiresAt ?? null,
       }));
   }
 
@@ -233,7 +259,8 @@ export class InMemoryHouseholdRepository implements HouseholdRepository {
     householdId: string,
     createdBy: string,
     code: string,
-    expiresAtIso: string,
+    expiresAtIso: string | null,
+    accessDuration: InviteAccessDuration = 'unlimited',
   ): Promise<HouseholdInvite> {
     const created: HouseholdInvite = {
       id: nextId('inv-code'),
@@ -241,6 +268,7 @@ export class InMemoryHouseholdRepository implements HouseholdRepository {
       code,
       createdBy,
       expiresAt: expiresAtIso,
+      accessDuration,
       revokedAt: null,
       createdAt: new Date().toISOString(),
     };
@@ -272,14 +300,23 @@ export class InMemoryHouseholdRepository implements HouseholdRepository {
     if (!household) {
       throw new ValidationError('Hogar no encontrado.', 'HOUSEHOLD_NOT_FOUND');
     }
-    if (!this.members.some((m) => m.householdId === household.id && m.userId === userId)) {
+    const memberExpiresAt = computeInviteExpirationIso(invite.accessDuration ?? 'unlimited');
+    const existingMember = this.members.find(
+      (m) => m.householdId === household.id && m.userId === userId,
+    );
+    if (!existingMember) {
       this.members.push({
         id: nextId('hm'),
         householdId: household.id,
         userId,
         role: 'member',
         createdAt: nowIso,
+        accessExpiresAt: memberExpiresAt,
       });
+    } else if (existingMember.role !== 'owner') {
+      this.members = this.members.map((m) =>
+        m.id === existingMember.id ? { ...m, accessExpiresAt: memberExpiresAt } : m,
+      );
     }
     return household;
   }
@@ -294,6 +331,10 @@ export class InMemoryActiveHouseholdPreferenceAdapter implements ActiveHousehold
 
   async setPreferredHouseholdId(userId: string, householdId: string): Promise<void> {
     this.byUser.set(userId, householdId);
+  }
+
+  async clearPreferredHouseholdId(userId: string): Promise<void> {
+    this.byUser.delete(userId);
   }
 }
 

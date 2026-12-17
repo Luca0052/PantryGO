@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-nat
 import { useFocusEffect, useRouter } from 'expo-router';
 import { HouseholdSharingOverview } from '../../application/use-cases/households/ManageHouseholdSharingUseCase';
 import { ExpirationReminderSettingsSnapshot } from '../../application/use-cases/notifications/ManageExpirationRemindersUseCase';
+import { InviteAccessDuration, ReceiptStatus } from '../../domain/constants/pantryConstants';
 import {
   DEFAULT_REMINDER_PREFERENCES,
   ReminderPreferences,
@@ -31,6 +32,15 @@ const SCHEDULE_TIME_OPTIONS = [
   { label: '20:00', hour: 20, minute: 0 },
 ] as const;
 
+const RECEIPT_STATUS_LABELS: Record<ReceiptStatus, string> = {
+  uploaded: 'Subido',
+  processing: 'Procesando',
+  needs_review: 'Pendiente de revisión',
+  confirmed: 'Confirmado',
+  failed: 'Con error',
+  discarded: 'Descartado',
+};
+
 export default function AccountScreen(): React.JSX.Element {
   const {
     container,
@@ -43,6 +53,7 @@ export default function AccountScreen(): React.JSX.Element {
     joinHouseholdByCode,
     leaveCurrentHousehold,
     deleteHouseholdData,
+    handleHouseholdError,
   } = useAppContext();
   const router = useRouter();
   const layout = useResponsiveLayout();
@@ -73,9 +84,14 @@ export default function AccountScreen(): React.JSX.Element {
       setReminderSnapshot(settings);
       setSharingOverview(sharing);
     } catch (error) {
+      if (await handleHouseholdError(error)) {
+        setReceipts([]);
+        setSharingOverview(null);
+        return;
+      }
       setErrorMessage(presentErrorMessage(error));
     }
-  }, [container, household]);
+  }, [container, household, handleHouseholdError]);
 
   useFocusEffect(
     useCallback(() => {
@@ -118,11 +134,11 @@ export default function AccountScreen(): React.JSX.Element {
     }
   };
 
-  const handleGenerateInvite = async (): Promise<void> => {
+  const handleGenerateInvite = async (duration: InviteAccessDuration): Promise<void> => {
     if (!container || !household) return;
     setErrorMessage(null);
     try {
-      await container.manageHouseholdSharing.generateInvite(household.id);
+      await container.manageHouseholdSharing.generateInvite(household.id, duration);
       await loadAccountData();
     } catch (error) {
       setErrorMessage(presentErrorMessage(error));
@@ -324,7 +340,7 @@ export default function AccountScreen(): React.JSX.Element {
               <View key={receipt.id} style={styles.receiptRow}>
                 <View style={styles.receiptInfo}>
                   <Text style={styles.receiptTitle}>
-                    {receipt.merchant ?? 'Ticket'} · {receipt.status}
+                    {receipt.merchant ?? 'Ticket'} · {RECEIPT_STATUS_LABELS[receipt.status]}
                   </Text>
                   <Text style={styles.meta}>{receipt.createdAt.slice(0, 10)}</Text>
                 </View>

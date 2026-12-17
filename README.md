@@ -50,6 +50,7 @@ Ideal para inspeccionar y probar la interfaz desde tu PC en segundos, con datos 
    - `supabase/migrations/0003_household_sharing.sql`
    - `supabase/migrations/0004_security_and_rls_hardening.sql`
    - `supabase/migrations/0005_table_privileges.sql`
+   - `supabase/migrations/0006_sharing_durations_and_access_expiry.sql`
 3. En **Authentication → URL Configuration → Redirect URLs** de Supabase, agregá las rutas de retorno para confirmación de correo y recuperación de contraseña:
    - `pantrygo://login`
    - `pantrygo://reset-password`

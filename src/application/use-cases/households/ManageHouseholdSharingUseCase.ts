@@ -1,15 +1,17 @@
 import {
   DEFAULT_HOUSEHOLD_NAME,
   HouseholdRole,
-  INVITE_CODE_TTL_HOURS,
+  InviteAccessDuration,
 } from '../../../domain/constants/pantryConstants';
 import {
+  computeInviteExpirationIso,
   generateInviteCode,
   Household,
   HouseholdInvite,
   HouseholdMemberSummary,
   isInviteActive,
   normalizeInviteCode,
+  validateInviteAccessDuration,
 } from '../../../domain/entities/Household';
 import { ForbiddenError, ValidationError } from '../../../domain/errors/AppError';
 import {
@@ -58,7 +60,11 @@ export class ManageHouseholdSharingUseCase {
     };
   }
 
-  async generateInvite(householdId: string): Promise<HouseholdInvite> {
+  async generateInvite(
+    householdId: string,
+    duration: InviteAccessDuration = 'unlimited',
+  ): Promise<HouseholdInvite> {
+    const validatedDuration = validateInviteAccessDuration(duration);
     const { session, membership } = await this.guard.requireMembership(householdId);
     if (membership.role !== 'owner') {
       throw new ForbiddenError(
@@ -73,21 +79,21 @@ export class ManageHouseholdSharingUseCase {
     }
 
     const code = generateInviteCode();
-    const expiresAtIso = new Date(
-      Date.now() + INVITE_CODE_TTL_HOURS * 3_600_000,
-    ).toISOString();
+    const expiresAtIso = computeInviteExpirationIso(validatedDuration);
 
     const created = await this.householdRepository.createInvite(
       householdId,
       session.userId,
       code,
       expiresAtIso,
+      validatedDuration,
     );
 
-    this.logger.info('Created temporary household invite code', {
+    this.logger.info('Created household invite code', {
       action: 'create_household_invite',
       entity: 'household',
       entityId: householdId,
+      duration: validatedDuration,
     });
 
     return created;

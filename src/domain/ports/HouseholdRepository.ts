@@ -1,3 +1,4 @@
+import { InviteAccessDuration } from '../constants/pantryConstants';
 import {
   Household,
   HouseholdInvite,
@@ -17,7 +18,8 @@ export interface HouseholdRepository {
     householdId: string,
     createdBy: string,
     code: string,
-    expiresAtIso: string,
+    expiresAtIso: string | null,
+    accessDuration?: InviteAccessDuration,
   ): Promise<HouseholdInvite>;
   revokeInvite(householdId: string, inviteId: string): Promise<void>;
   redeemInviteCode(normalizedCode: string, userId: string): Promise<Household>;
@@ -26,4 +28,5 @@ export interface HouseholdRepository {
 export interface ActiveHouseholdPreferencePort {
   getPreferredHouseholdId(userId: string): Promise<string | null>;
   setPreferredHouseholdId(userId: string, householdId: string): Promise<void>;
+  clearPreferredHouseholdId?(userId: string): Promise<void>;
 }

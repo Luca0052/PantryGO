@@ -42,4 +42,21 @@ export class LocalActiveHouseholdPreferenceAdapter implements ActiveHouseholdPre
       this.memoryFallback.set(key, householdId);
     }
   }
+
+  async clearPreferredHouseholdId(userId: string): Promise<void> {
+    const key = preferenceKey(userId);
+    this.memoryFallback.delete(key);
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.removeItem(key);
+      }
+      return;
+    }
+
+    try {
+      await SecureStore.deleteItemAsync(key);
+    } catch {
+      // No-op if entry was absent.
+    }
+  }
 }

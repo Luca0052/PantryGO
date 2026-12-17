@@ -5,12 +5,21 @@ import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { InAppNotificationBanner } from '../presentation/components/notifications/InAppNotificationBanner';
 import { Button } from '../presentation/components/ui/Button';
+import { Snackbar } from '../presentation/components/ui/Snackbar';
 import { AppProvider, useAppContext } from '../presentation/context/AppContext';
 import { colors, spacing, typography } from '../presentation/theme/tokens';
 
 function RootNavigator(): React.JSX.Element {
-  const { container, session, household, isInitializing, configError, enableDemoMode } =
-    useAppContext();
+  const {
+    container,
+    session,
+    household,
+    isInitializing,
+    configError,
+    revocationNotice,
+    dismissRevocationNotice,
+    enableDemoMode,
+  } = useAppContext();
   const segments = useSegments();
   const router = useRouter();
 
@@ -75,6 +84,7 @@ function RootNavigator(): React.JSX.Element {
       <StatusBar style="dark" />
       <InAppNotificationBanner onOpenKitchen={() => router.navigate('/(tabs)/kitchen')} />
       <Stack
+        key={household?.id ?? 'unauthenticated'}
         screenOptions={{
           headerTintColor: colors.primary,
           headerStyle: { backgroundColor: colors.surface },
@@ -102,6 +112,7 @@ function RootNavigator(): React.JSX.Element {
           options={{ title: 'Revisar ticket', gestureEnabled: false }}
         />
       </Stack>
+      <Snackbar message={revocationNotice} onDismiss={dismissRevocationNotice} />
     </View>
   );
 }

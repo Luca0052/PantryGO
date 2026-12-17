@@ -13,7 +13,7 @@ import { esAR } from '../../presentation/i18n/esAR';
 import { colors, radii, spacing, typography } from '../../presentation/theme/tokens';
 
 export default function HomeScreen(): React.JSX.Element {
-  const { container, session, household } = useAppContext();
+  const { container, session, household, handleHouseholdError } = useAppContext();
   const router = useRouter();
   const layout = useResponsiveLayout();
 
@@ -36,11 +36,17 @@ export default function HomeScreen(): React.JSX.Element {
       setExpiringItems(inventorySummary.expiringSoonItems);
       setPendingShopping(shoppingSnapshot.items.filter((item) => !item.isCompleted).slice(0, 5));
     } catch (error) {
+      if (await handleHouseholdError(error)) {
+        setTotalActiveCount(0);
+        setExpiringItems([]);
+        setPendingShopping([]);
+        return;
+      }
       setErrorMessage(presentErrorMessage(error));
     } finally {
       setIsLoading(false);
     }
-  }, [container, household]);
+  }, [container, household, handleHouseholdError]);
 
   useFocusEffect(
     useCallback(() => {

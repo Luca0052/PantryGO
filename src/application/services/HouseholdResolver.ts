@@ -4,6 +4,7 @@ import {
   resolveInitialHouseholdName,
 } from '../../domain/entities/Household';
 import { UserSession } from '../../domain/entities/User';
+import { AuthPort } from '../../domain/ports/AuthPort';
 import {
   ActiveHouseholdPreferencePort,
   HouseholdRepository,
@@ -15,6 +16,7 @@ export async function resolveActiveHouseholdForSession(
   householdRepository: HouseholdRepository,
   logger: LoggerPort,
   preferencePort?: ActiveHouseholdPreferencePort,
+  authPort?: Pick<AuthPort, 'clearPendingOnboardingMetadata'>,
 ): Promise<Household> {
   const households = await householdRepository.listHouseholdsForUser(session.userId);
 
@@ -26,20 +28,27 @@ export async function resolveActiveHouseholdForSession(
         return matched;
       }
     }
-    return households[0]!;
+    const fallback = households[0]!;
+    await preferencePort?.setPreferredHouseholdId(session.userId, fallback.id);
+    return fallback;
   }
 
   if (session.pendingInviteCode && session.pendingInviteCode.trim().length > 0) {
     try {
       const normalized = normalizeInviteCode(session.pendingInviteCode);
       const joined = await householdRepository.redeemInviteCode(normalized, session.userId);
+      await authPort?.clearPendingOnboardingMetadata?.();
       await preferencePort?.setPreferredHouseholdId(session.userId, joined.id);
       return joined;
     } catch (error) {
-      logger.warn('Pending invite code from signup could not be redeemed; falling back to default household', {
-        action: 'redeem_pending_signup_invite_failed',
-        errorMessage: error instanceof Error ? error.message : 'UNKNOWN_ERROR',
-      });
+      await authPort?.clearPendingOnboardingMetadata?.();
+      logger.warn(
+        'Pending invite code from signup could not be redeemed; falling back to default household',
+        {
+          action: 'redeem_pending_signup_invite_failed',
+          errorMessage: error instanceof Error ? error.message : 'UNKNOWN_ERROR',
+        },
+      );
     }
   }
 
@@ -47,6 +56,7 @@ export async function resolveActiveHouseholdForSession(
     resolveInitialHouseholdName(session.pendingHouseholdName),
     session.userId,
   );
+  await authPort?.clearPendingOnboardingMetadata?.();
   await preferencePort?.setPreferredHouseholdId(session.userId, created.id);
   return created;
 }

@@ -1,4 +1,9 @@
-import { MS_PER_DAY, MeasurementUnit, ReceiptStatus } from '../../domain/constants/pantryConstants';
+import {
+  InviteAccessDuration,
+  MeasurementUnit,
+  MS_PER_DAY,
+  ReceiptStatus,
+} from '../../domain/constants/pantryConstants';
 import { normalizeProductName } from '../../domain/constants/commonProducts';
 import {
   DailyExpirationDigest,
@@ -7,11 +12,13 @@ import {
   validateReminderPreferences,
 } from '../../domain/entities/ExpirationReminder';
 import {
+  computeInviteExpirationIso,
   Household,
   HouseholdInvite,
   HouseholdMember,
   HouseholdMemberSummary,
   isInviteActive,
+  isMembershipActive,
 } from '../../domain/entities/Household';
 import { InventoryItem } from '../../domain/entities/InventoryItem';
 import {
@@ -147,7 +154,8 @@ export class DemoStore {
         householdId: DEMO_SHARED_HOUSEHOLD_ID,
         code: 'CASA2026',
         createdBy: DEMO_NEIGHBOR_USER_ID,
-        expiresAt: isoDaysFromToday(2) + 'T23:59:59.000Z',
+        expiresAt: null,
+        accessDuration: 'unlimited',
         revokedAt: null,
         createdAt: nowIso,
       },
@@ -394,6 +402,16 @@ export class DemoAuthAdapter implements AuthPort {
       );
     }
   }
+
+  async clearPendingOnboardingMetadata(): Promise<void> {
+    if (this.store.session) {
+      this.store.session = {
+        ...this.store.session,
+        pendingHouseholdName: null,
+        pendingInviteCode: null,
+      };
+    }
+  }
 }
 
 export class DemoHouseholdRepository implements HouseholdRepository {
@@ -405,16 +423,23 @@ export class DemoHouseholdRepository implements HouseholdRepository {
   }
 
   async listHouseholdsForUser(userId: string): Promise<readonly Household[]> {
+    const nowIso = new Date().toISOString();
     const ids = new Set(
-      this.store.members.filter((m) => m.userId === userId).map((m) => m.householdId),
+      this.store.members
+        .filter((m) => m.userId === userId && isMembershipActive(m, nowIso))
+        .map((m) => m.householdId),
     );
     return this.store.households.filter((h) => ids.has(h.id));
   }
 
   async getMembership(householdId: string, userId: string): Promise<HouseholdMember | null> {
-    return (
-      this.store.members.find((m) => m.householdId === householdId && m.userId === userId) ?? null
-    );
+    const nowIso = new Date().toISOString();
+    const found =
+      this.store.members.find((m) => m.householdId === householdId && m.userId === userId) ?? null;
+    if (!found || !isMembershipActive(found, nowIso)) {
+      return null;
+    }
+    return found;
   }
 
   async createHouseholdWithOwner(name: string, ownerUserId: string): Promise<Household> {
@@ -439,13 +464,15 @@ export class DemoHouseholdRepository implements HouseholdRepository {
   }
 
   async listMembers(householdId: string): Promise<readonly HouseholdMemberSummary[]> {
+    const nowIso = new Date().toISOString();
     return this.store.members
-      .filter((m) => m.householdId === householdId)
+      .filter((m) => m.householdId === householdId && isMembershipActive(m, nowIso))
       .map((m) => ({
         userId: m.userId,
         displayName: this.store.displayNamesByUserId.get(m.userId) ?? null,
         role: m.role,
         joinedAt: m.createdAt,
+        accessExpiresAt: m.accessExpiresAt ?? null,
       }));
   }
 
@@ -468,7 +495,8 @@ export class DemoHouseholdRepository implements HouseholdRepository {
     householdId: string,
     createdBy: string,
     code: string,
-    expiresAtIso: string,
+    expiresAtIso: string | null,
+    accessDuration: InviteAccessDuration = 'unlimited',
   ): Promise<HouseholdInvite> {
     const created: HouseholdInvite = {
       id: this.store.nextId('demo-inv-code'),
@@ -476,6 +504,7 @@ export class DemoHouseholdRepository implements HouseholdRepository {
       code,
       createdBy,
       expiresAt: expiresAtIso,
+      accessDuration,
       revokedAt: null,
       createdAt: new Date().toISOString(),
     };
@@ -509,17 +538,23 @@ export class DemoHouseholdRepository implements HouseholdRepository {
       throw new ValidationError('No encontramos el hogar asociado al código.', 'HOUSEHOLD_NOT_FOUND');
     }
 
-    const alreadyMember = this.store.members.some(
+    const memberExpiresAt = computeInviteExpirationIso(invite.accessDuration ?? 'unlimited');
+    const existingMember = this.store.members.find(
       (m) => m.householdId === household.id && m.userId === userId,
     );
-    if (!alreadyMember) {
+    if (!existingMember) {
       this.store.members.push({
         id: this.store.nextId('demo-hm'),
         householdId: household.id,
         userId,
         role: 'member',
         createdAt: nowIso,
+        accessExpiresAt: memberExpiresAt,
       });
+    } else if (existingMember.role !== 'owner') {
+      this.store.members = this.store.members.map((m) =>
+        m.id === existingMember.id ? { ...m, accessExpiresAt: memberExpiresAt } : m,
+      );
     }
 
     return household;
@@ -535,6 +570,10 @@ export class DemoActiveHouseholdPreferenceAdapter implements ActiveHouseholdPref
 
   async setPreferredHouseholdId(userId: string, householdId: string): Promise<void> {
     this.store.preferredHouseholdByUserId.set(userId, householdId);
+  }
+
+  async clearPreferredHouseholdId(userId: string): Promise<void> {
+    this.store.preferredHouseholdByUserId.delete(userId);
   }
 }
 

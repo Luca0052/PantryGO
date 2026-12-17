@@ -32,7 +32,7 @@ interface SnackbarState {
 }
 
 export default function KitchenScreen(): React.JSX.Element {
-  const { container, household } = useAppContext();
+  const { container, household, handleHouseholdError } = useAppContext();
   const router = useRouter();
   const layout = useResponsiveLayout();
 
@@ -63,11 +63,16 @@ export default function KitchenScreen(): React.JSX.Element {
       setItems(result.items);
       setEssentialNames(essentials);
     } catch (error) {
+      if (await handleHouseholdError(error)) {
+        setItems([]);
+        setEssentialNames(new Set());
+        return;
+      }
       setErrorMessage(presentErrorMessage(error));
     } finally {
       setIsLoading(false);
     }
-  }, [container, household, selectedLocation, searchQuery]);
+  }, [container, household, selectedLocation, searchQuery, handleHouseholdError]);
 
   useFocusEffect(
     useCallback(() => {

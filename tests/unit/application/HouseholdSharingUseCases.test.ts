@@ -3,6 +3,8 @@ import { ManageSessionUseCase } from '../../../src/application/use-cases/auth/Ma
 import { SignInUseCase } from '../../../src/application/use-cases/auth/SignInUseCase';
 import { SignUpAndCreateHouseholdUseCase } from '../../../src/application/use-cases/auth/SignUpAndCreateHouseholdUseCase';
 import { ManageHouseholdSharingUseCase } from '../../../src/application/use-cases/households/ManageHouseholdSharingUseCase';
+import { GetShoppingListUseCase } from '../../../src/application/use-cases/shopping/GetShoppingListUseCase';
+import { ManageShoppingItemUseCase } from '../../../src/application/use-cases/shopping/ManageShoppingItemUseCase';
 import { ForbiddenError, ValidationError } from '../../../src/domain/errors/AppError';
 import {
   FakeAccountDataPort,
@@ -10,12 +12,16 @@ import {
   FakeLogger,
   InMemoryActiveHouseholdPreferenceAdapter,
   InMemoryHouseholdRepository,
+  InMemoryInventoryRepository,
+  InMemoryShoppingRepository,
 } from '../../helpers/inMemoryAdapters';
 
 describe('Shared household invites, membership, and switching use cases', () => {
   function setup() {
     const authPort = new FakeAuthPort();
     const householdRepo = new InMemoryHouseholdRepository();
+    const shoppingRepo = new InMemoryShoppingRepository();
+    const inventoryRepo = new InMemoryInventoryRepository();
     const preferencePort = new InMemoryActiveHouseholdPreferenceAdapter();
     const logger = new FakeLogger();
     const guard = new HouseholdAccessGuard(authPort, householdRepo);
@@ -23,7 +29,15 @@ describe('Shared household invites, membership, and switching use cases', () => 
     return {
       authPort,
       householdRepo,
+      shoppingRepo,
       preferencePort,
+      getShoppingList: new GetShoppingListUseCase(shoppingRepo, guard),
+      manageShoppingItem: new ManageShoppingItemUseCase(
+        shoppingRepo,
+        inventoryRepo,
+        guard,
+        logger,
+      ),
       signUp: new SignUpAndCreateHouseholdUseCase(
         authPort,
         householdRepo,
@@ -168,5 +182,110 @@ describe('Shared household invites, membership, and switching use cases', () => 
 
     authPort.currentSession = { userId: 'user-outsider', email: 'x@e.com', displayName: null };
     await expect(sharing.joinByInviteCode(invite.code)).rejects.toThrow(ValidationError);
+  });
+
+  it('should_support_1_day_1_month_and_unlimited_invites_and_expire_temporary_member_access', async () => {
+    // Arrange
+    const { authPort, householdRepo, manageSession, sharing } = setup();
+    householdRepo.seedMembership('hh-owner', 'user-owner', 'owner');
+    authPort.currentSession = { userId: 'user-owner', email: 'o@e.com', displayName: 'Luca' };
+
+    // Act 1: generate 1-day invite and redeem as guest
+    const oneDayInvite = await sharing.generateInvite('hh-owner', '1_day');
+    expect(oneDayInvite.accessDuration).toBe('1_day');
+    expect(oneDayInvite.expiresAt).not.toBeNull();
+
+    authPort.currentSession = { userId: 'user-sister', email: 's@e.com', displayName: 'Hermana' };
+    await sharing.joinByInviteCode(oneDayInvite.code);
+    expect(await manageSession.hasActiveAccessToHousehold('hh-owner')).toBe(true);
+
+    // Simulate 1-day expiration elapsed
+    householdRepo.members = householdRepo.members.map((m) =>
+      m.userId === 'user-sister'
+        ? { ...m, accessExpiresAt: '2020-01-01T00:00:00.000Z' }
+        : m,
+    );
+
+    // Assert: expired member immediately loses access and recovers into own empty household
+    expect(await manageSession.hasActiveAccessToHousehold('hh-owner')).toBe(false);
+    const recovered = await manageSession.recoverFromRevokedHousehold('hh-owner');
+    expect(recovered?.household.id).not.toBe('hh-owner');
+
+    // Act 2: owner generates unlimited invite
+    authPort.currentSession = { userId: 'user-owner', email: 'o@e.com', displayName: 'Luca' };
+    const unlimitedInvite = await sharing.generateInvite('hh-owner', 'unlimited');
+    expect(unlimitedInvite.accessDuration).toBe('unlimited');
+    expect(unlimitedInvite.expiresAt).toBeNull();
+  });
+
+  it('should_hide_owner_lists_and_prevent_auto_rejoin_when_member_is_removed', async () => {
+    // Arrange
+    const {
+      authPort,
+      signUp,
+      manageSession,
+      sharing,
+      getShoppingList,
+      manageShoppingItem,
+    } = setup();
+
+    const ownerSignup = await signUp.execute({
+      email: 'luca@ejemplo.com',
+      password: 'PasswordSegura123',
+      displayName: 'Luca',
+      householdName: 'Casa Luca',
+    });
+    if (ownerSignup.status !== 'signed_in') throw new Error('Expected signed_in');
+    const ownerHouseholdId = ownerSignup.household.id;
+
+    const ownerSnap = await getShoppingList.execute(ownerHouseholdId);
+    await manageShoppingItem.addItem({
+      householdId: ownerHouseholdId,
+      shoppingListId: ownerSnap.list.id,
+      name: 'Yerba mate',
+      quantity: 1,
+      unit: 'kg',
+    });
+
+    const invite = await sharing.generateInvite(ownerHouseholdId, '1_month');
+
+    // Sister registers directly with invite code (without unrevoked code being revoked later)
+    const sisterSignup = await signUp.execute({
+      email: 'hermana@ejemplo.com',
+      password: 'PasswordSegura123',
+      displayName: 'Hermana',
+      householdName: '',
+      inviteCode: invite.code,
+    });
+    if (sisterSignup.status !== 'signed_in') throw new Error('Expected signed_in');
+
+    // Before removal: sister sees Luca's shopping list
+    const sharedBeforeKick = await getShoppingList.execute(ownerHouseholdId);
+    expect(sharedBeforeKick.items).toHaveLength(1);
+
+    // Act: Luca kicks sister out (even without revoking the invite code!)
+    authPort.currentSession = ownerSignup.session;
+    await sharing.removeMember(ownerHouseholdId, sisterSignup.session.userId);
+
+    // Switch back to sister's device
+    authPort.currentSession = sisterSignup.session;
+
+    // Assert 1: Luca's shopping list is immediately forbidden with HOUSEHOLD_ACCESS_DENIED
+    await expect(getShoppingList.execute(ownerHouseholdId)).rejects.toMatchObject({
+      code: 'HOUSEHOLD_ACCESS_DENIED',
+    });
+    expect(await manageSession.hasActiveAccessToHousehold(ownerHouseholdId)).toBe(false);
+
+    // Assert 2: recovering moves sister to her own brand-new empty household (0 items from Luca!)
+    const recovered = await manageSession.recoverFromRevokedHousehold(ownerHouseholdId);
+    expect(recovered).not.toBeNull();
+    expect(recovered!.household.id).not.toBe(ownerHouseholdId);
+
+    const sisterOwnList = await getShoppingList.execute(recovered!.household.id);
+    expect(sisterOwnList.items).toHaveLength(0);
+
+    // Assert 3: restarting / re-resolving session does NOT auto-rejoin Luca's household
+    const afterRestart = await manageSession.getCurrentContext();
+    expect(afterRestart?.household.id).toBe(recovered!.household.id);
   });
 });

@@ -20,7 +20,7 @@ import { colors, radii, spacing, typography } from '../../presentation/theme/tok
 import { parsePresentationInput, shoppingItemFormSchema } from '../../presentation/validation/inputSchemas';
 
 export default function ShoppingScreen(): React.JSX.Element {
-  const { container, household } = useAppContext();
+  const { container, household, handleHouseholdError } = useAppContext();
   const layout = useResponsiveLayout();
 
   const [list, setList] = useState<ShoppingList | null>(null);
@@ -44,11 +44,16 @@ export default function ShoppingScreen(): React.JSX.Element {
       setList(snapshot.list);
       setItems(snapshot.items);
     } catch (error) {
+      if (await handleHouseholdError(error)) {
+        setList(null);
+        setItems([]);
+        return;
+      }
       setErrorMessage(presentErrorMessage(error));
     } finally {
       setIsLoading(false);
     }
-  }, [container, household]);
+  }, [container, household, handleHouseholdError]);
 
   useFocusEffect(
     useCallback(() => {
@@ -80,6 +85,11 @@ export default function ShoppingScreen(): React.JSX.Element {
       setSelectedUnit(null);
       await loadShopping();
     } catch (error) {
+      if (await handleHouseholdError(error)) {
+        setList(null);
+        setItems([]);
+        return;
+      }
       setErrorMessage(presentErrorMessage(error));
     } finally {
       setIsAdding(false);
@@ -110,6 +120,11 @@ export default function ShoppingScreen(): React.JSX.Element {
       );
       await loadShopping();
     } catch (error) {
+      if (await handleHouseholdError(error)) {
+        setList(null);
+        setItems([]);
+        return;
+      }
       setErrorMessage(presentErrorMessage(error));
     }
   };
@@ -133,6 +148,11 @@ export default function ShoppingScreen(): React.JSX.Element {
       await container.manageShoppingItem.deleteItem(household.id, list.id, item.id);
       await loadShopping();
     } catch (error) {
+      if (await handleHouseholdError(error)) {
+        setList(null);
+        setItems([]);
+        return;
+      }
       setErrorMessage(presentErrorMessage(error));
     }
   };
