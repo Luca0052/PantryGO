@@ -4,6 +4,15 @@ export interface ProcessReceiptResult {
   readonly itemCount?: number;
 }
 
+export interface ProcessUploadedReceiptOptions {
+  readonly localUri?: string | null;
+  readonly base64Data?: string | null;
+}
+
 export interface ReceiptParserPort {
-  processUploadedReceipt(receiptId: string, householdId: string): Promise<ProcessReceiptResult>;
+  processUploadedReceipt(
+    receiptId: string,
+    householdId: string,
+    options?: ProcessUploadedReceiptOptions,
+  ): Promise<ProcessReceiptResult>;
 }

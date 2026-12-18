@@ -144,13 +144,13 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
     >
       <Text style={styles.title}>{esAR.receipts.captureTitle}</Text>
       <Text style={styles.subtitle}>
-        Subí una foto clara del ticket. Vas a poder revisar y corregir cada producto antes de
-        sumarlo a Mi cocina.
+        Sacá una foto clara del ticket. Se lee directo en tu celular y vas a poder revisar toda la
+        lista antes de sumarla a Mi cocina.
       </Text>
       <View style={styles.tipBox}>
         <Text style={styles.tipText}>
-          Tip: apoyá el ticket bien estirado y con buena luz para capturar toda la lista de una sola
-          vez.
+          Tip: apoyá el ticket bien estirado, de frente y con buena luz para detectar todos los
+          renglones al instante.
         </Text>
       </View>
 

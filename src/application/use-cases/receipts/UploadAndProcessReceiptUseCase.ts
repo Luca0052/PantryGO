@@ -5,7 +5,10 @@ import {
 } from '../../../domain/entities/Receipt';
 import { NotFoundError } from '../../../domain/errors/AppError';
 import { LoggerPort } from '../../../domain/ports/LoggerPort';
-import { ReceiptParserPort } from '../../../domain/ports/ReceiptParserPort';
+import {
+  ProcessUploadedReceiptOptions,
+  ReceiptParserPort,
+} from '../../../domain/ports/ReceiptParserPort';
 import { ReceiptRepository } from '../../../domain/ports/ReceiptRepository';
 import { ReceiptStoragePort } from '../../../domain/ports/ReceiptStoragePort';
 import { HouseholdAccessGuard } from '../../services/HouseholdAccessGuard';
@@ -65,7 +68,10 @@ export class UploadAndProcessReceiptUseCase {
       entityId: receipt.id,
     });
 
-    return this.runProcessing(receipt);
+    return this.runProcessing(receipt, {
+      localUri: command.localUri,
+      base64Data: command.base64Data ?? null,
+    });
   }
 
   async retryProcessing(householdId: string, receiptId: string): Promise<Receipt> {
@@ -79,9 +85,12 @@ export class UploadAndProcessReceiptUseCase {
     return this.runProcessing(receipt);
   }
 
-  private async runProcessing(receipt: Receipt): Promise<Receipt> {
+  private async runProcessing(
+    receipt: Receipt,
+    options?: ProcessUploadedReceiptOptions,
+  ): Promise<Receipt> {
     try {
-      await this.receiptParserPort.processUploadedReceipt(receipt.id, receipt.householdId);
+      await this.receiptParserPort.processUploadedReceipt(receipt.id, receipt.householdId, options);
       const updated = await this.receiptRepository.findById(receipt.id, receipt.householdId);
       if (!updated) {
         throw new NotFoundError('No encontramos el ticket procesado.', 'RECEIPT_NOT_FOUND');

@@ -154,6 +154,7 @@ const FREEZER_KEYWORDS = [
   'freezer',
   'medallon',
   'patitas',
+  'nugget',
   'hielo',
 ];
 
@@ -163,33 +164,79 @@ const FRIDGE_KEYWORDS = [
   'queso',
   'manteca',
   'crema',
+  'dulce de leche',
+  'ricota',
   'jamon',
   'salame',
+  'mortadela',
+  'paleta',
+  'panceta',
   'fiambre',
   'salchicha',
+  'chorizo',
   'pollo',
+  'suprema',
   'carne',
   'bife',
   'asado',
+  'milanesa',
+  'picada',
+  'cerdo',
+  'pescado',
   'huevo',
   'tapa',
+  'ravioles',
+  'noquis',
   'tomate',
   'lechuga',
   'espinaca',
   'rucula',
   'zanahoria',
+  'manzana',
+  'banana',
+  'naranja',
+  'mandarina',
+  'palta',
+  'frutilla',
+];
+
+const DISPOSABLE_BAG_KEYWORDS = [
+  'bolsa camiseta',
+  'bolsa plastica',
+  'bolsa ecologica',
+  'bolsa eco',
+  'bolsa supermercado',
+  'bolsa caja',
+  'bolsa de compra',
+  'bolsa residuos',
+  'bolsa consorcio',
 ];
 
 const NON_FOOD_OR_OTHER_KEYWORDS = [
-  'bolsa',
   'detergente',
   'lavandina',
   'jabon',
+  'shampoo',
+  'desodorante',
   'servilleta',
   'papel higienico',
+  'higienico',
   'rollo cocina',
   'esponja',
+  'limpiador',
+  'suavizante',
 ];
+
+export function isDisposableBagName(nameOrRawLine: string | null): boolean {
+  if (!nameOrRawLine) {
+    return false;
+  }
+  const normalized = normalizeProductName(nameOrRawLine);
+  if (normalized === 'bolsa' || normalized === 'bolsas') {
+    return true;
+  }
+  return DISPOSABLE_BAG_KEYWORDS.some((kw) => normalized.includes(kw));
+}
 
 export function inferLikelyStorageLocation(nameOrRawLine: string | null): StorageLocation {
   if (!nameOrRawLine) {
@@ -197,7 +244,10 @@ export function inferLikelyStorageLocation(nameOrRawLine: string | null): Storag
   }
   const normalized = normalizeProductName(nameOrRawLine);
 
-  if (NON_FOOD_OR_OTHER_KEYWORDS.some((kw) => normalized.includes(kw))) {
+  if (
+    isDisposableBagName(normalized) ||
+    NON_FOOD_OR_OTHER_KEYWORDS.some((kw) => normalized.includes(kw))
+  ) {
     return 'other';
   }
   if (FREEZER_KEYWORDS.some((kw) => normalized.includes(kw))) {
