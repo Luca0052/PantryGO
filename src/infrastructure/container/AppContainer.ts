@@ -57,7 +57,6 @@ import { LocalActiveHouseholdPreferenceAdapter } from '../households/LocalActive
 import { StructuredLogger } from '../logging/StructuredLogger';
 import { ExpoNotificationSchedulerAdapter } from '../notifications/ExpoNotificationSchedulerAdapter';
 import { LocalReminderPreferencesRepository } from '../notifications/LocalReminderPreferencesRepository';
-import { EdgeFunctionReceiptParserAdapter } from '../receipts/EdgeFunctionReceiptParserAdapter';
 import { OnDeviceMlKitReceiptParserAdapter } from '../receipts/OnDeviceMlKitReceiptParserAdapter';
 import { StubReceiptParserAdapter } from '../receipts/StubReceiptParserAdapter';
 import { buildAuthRedirectUrls } from '../supabase/redirectUrls';
@@ -284,9 +283,7 @@ export function createAppContainer(env: AppEnvConfig = parseClientEnv()): AppCon
     receiptParserPort:
       env.ocrProviderMode === 'stub'
         ? new StubReceiptParserAdapter(supabase)
-        : env.ocrProviderMode === 'edge'
-          ? new EdgeFunctionReceiptParserAdapter(supabase)
-          : new OnDeviceMlKitReceiptParserAdapter(supabase),
+        : new OnDeviceMlKitReceiptParserAdapter(supabase),
     accountDataPort: new SupabaseAccountDataAdapter(
       supabase,
       receiptRepository,

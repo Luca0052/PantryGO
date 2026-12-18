@@ -26,7 +26,7 @@ describe('Demo mode container integration', () => {
     process.env.EXPO_PUBLIC_DEMO_MODE = 'false';
     process.env.EXPO_PUBLIC_SUPABASE_URL = 'https://example-project.supabase.co/';
     process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY = 'public-anon-token';
-    process.env.EXPO_PUBLIC_OCR_PROVIDER_MODE = 'edge';
+    process.env.EXPO_PUBLIC_OCR_PROVIDER_MODE = 'mlkit';
 
     try {
       // Act
@@ -36,7 +36,7 @@ describe('Demo mode container integration', () => {
       expect(config.demoMode).toBe(false);
       expect(config.supabaseUrl).toBe('https://example-project.supabase.co');
       expect(config.supabaseAnonKey).toBe('public-anon-token');
-      expect(config.ocrProviderMode).toBe('edge');
+      expect(config.ocrProviderMode).toBe('mlkit');
     } finally {
       process.env.EXPO_PUBLIC_DEMO_MODE = previousValues.EXPO_PUBLIC_DEMO_MODE;
       process.env.EXPO_PUBLIC_SUPABASE_URL = previousValues.EXPO_PUBLIC_SUPABASE_URL;

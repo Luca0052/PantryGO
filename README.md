@@ -6,12 +6,12 @@ Aplicación móvil y web (Expo + TypeScript + Supabase) para administrar el inve
 
 El proyecto sigue una arquitectura limpia en capas con flujo de dependencias unidireccional (`presentation -> application -> domain <- infrastructure`):
 
-- `src/domain/`: Entidades, constantes de negocio, errores de dominio/infraestructura y puertos (interfaces). Sin dependencias externas.
+- `src/domain/`: Entidades, constantes de negocio, parser argentino local de tickets por coordenadas `(X, Y)` (`ArgentineReceiptParser.ts`), errores de dominio/infraestructura y puertos (interfaces). Sin dependencias externas.
 - `src/application/`: Casos de uso (Auth/Hogar con confirmación por correo y recuperación de contraseña, Inventario, Productos Básicos con reposición automática, Compras, Tickets y Recordatorios de vencimiento) y guardia de membresía por hogar (`HouseholdAccessGuard`).
-- `src/infrastructure/`: Adaptadores concretos para Supabase (Auth con deep links de confirmación/recuperación, PostgreSQL, Storage privado), notificaciones locales (`expo-notifications` + bus en app para Web/Demo), modo Demo local en memoria (`src/infrastructure/demo/`), proveedores OCR/IA (`EdgeFunctionReceiptParserAdapter`, `StubReceiptParserAdapter`), validación fail-fast de entorno (`env.ts`) y logging estructurado con redacción de PII/secretos (`StructuredLogger.ts`).
+- `src/infrastructure/`: Adaptadores concretos para Supabase (Auth con deep links de confirmación/recuperación, PostgreSQL, Storage privado), notificaciones locales (`expo-notifications` + bus en app para Web/Demo), modo Demo local en memoria (`src/infrastructure/demo/`), lector OCR 100% local en el dispositivo (`NativeMlKitOcrEngine`, `OnDeviceMlKitReceiptParserAdapter`, `StubReceiptParserAdapter`), validación fail-fast de entorno (`env.ts`) y logging estructurado con redacción de PII/secretos (`StructuredLogger.ts`).
+- `modules/pantrygo-ocr/`: Módulo nativo local de Expo para Android con Google ML Kit empaquetado (`com.google.mlkit:text-recognition:16.0.1`), sin API keys ni consumo externo de tokens.
 - `src/presentation/`: Validación y sanitización de entradas (`Zod`), tokens visuales, textos (`es-AR`), contexto DI, diálogos multiplataforma (`ActionDialog`), barras de feedback con deshacer (`Snackbar`), componentes reutilizables y pantallas Expo Router en `src/app/`.
-- `supabase/migrations/`: Esquema PostgreSQL inicial (`0001_initial_schema.sql`), tabla de productos básicos por hogar (`0002_household_essentials.sql`), índices, restricciones `CHECK`, bucket privado `receipt-images` y políticas RLS por hogar.
-- `supabase/functions/process-receipt/`: Edge Function en Deno con adaptador intercambiable para OCR/IA (`stub`, `gemini`, `openai_compatible`) y validación estricta del JSON devuelto.
+- `supabase/migrations/`: Esquema PostgreSQL inicial (`0001_initial_schema.sql`), tabla de productos básicos por hogar (`0002_household_essentials.sql`), hogar compartido, endurecimiento RLS, privilegios mínimos y vencimiento de acceso temporal (`0003`–`0006`).
 - `tests/`: Pruebas unitarias (`tests/unit/`) e integración (`tests/integration/`).
 
 ## Requisitos previos
@@ -43,7 +43,7 @@ Ideal para inspeccionar y probar la interfaz desde tu PC en segundos, con datos 
    - `EXPO_PUBLIC_DEMO_MODE=false`
    - `EXPO_PUBLIC_SUPABASE_URL`
    - `EXPO_PUBLIC_SUPABASE_ANON_KEY`
-   - `EXPO_PUBLIC_OCR_PROVIDER_MODE`: usar `stub` para desarrollo sin Edge Function desplegada, o `edge` para invocar `process-receipt`.
+   - `EXPO_PUBLIC_OCR_PROVIDER_MODE`: usar `mlkit` (por defecto, OCR 100% local en Android con Google ML Kit sin API keys) o `stub` para desarrollo web sin dispositivo Android.
 2. Aplicá las migraciones SQL en orden en el **SQL Editor** de tu proyecto Supabase:
    - `supabase/migrations/0001_initial_schema.sql`
    - `supabase/migrations/0002_household_essentials.sql`
@@ -56,12 +56,7 @@ Ideal para inspeccionar y probar la interfaz desde tu PC en segundos, con datos 
    - `pantrygo://reset-password`
    - `http://localhost:8081/login`
    - `http://localhost:8081/reset-password`
-4. (Opcional para OCR real) Configurá los secretos de la Edge Function y desplegala:
-   ```bash
-   supabase secrets set OCR_PROVIDER=gemini OCR_PROVIDER_API_KEY=... OCR_PROVIDER_MODEL=gemini-2.5-flash OCR_PROVIDER_BASE_URL=https://generativelanguage.googleapis.com/v1beta
-   supabase functions deploy process-receipt
-   ```
-5. Ejecutá `npm start` (para Expo Go / Android) o `npm run web`.
+4. Ejecutá `npm start` (para desarrollo local) o compilá la APK Android con EAS Build para usar el lector nativo de ML Kit.
 
 ## Opción 3: Compilar APK instalable de Android con EAS Build
 

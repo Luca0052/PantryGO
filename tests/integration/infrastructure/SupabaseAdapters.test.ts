@@ -1,13 +1,7 @@
 import { SupabaseClient } from '@supabase/supabase-js';
-import {
-  ConfigurationError,
-  ExternalServiceError,
-  ForbiddenError,
-  TimeoutError,
-} from '../../../src/domain/errors/AppError';
+import { ConfigurationError, ForbiddenError } from '../../../src/domain/errors/AppError';
 import { parseClientEnv } from '../../../src/infrastructure/config/env';
 import { StructuredLogger } from '../../../src/infrastructure/logging/StructuredLogger';
-import { EdgeFunctionReceiptParserAdapter } from '../../../src/infrastructure/receipts/EdgeFunctionReceiptParserAdapter';
 import { SupabaseInventoryRepository } from '../../../src/infrastructure/supabase/SupabaseInventoryRepository';
 import { SupabaseReceiptStorageAdapter } from '../../../src/infrastructure/supabase/SupabaseReceiptStorageAdapter';
 
@@ -140,7 +134,7 @@ describe('Infrastructure adapters integration', () => {
     });
   });
 
-  describe('SupabaseReceiptStorageAdapter & EdgeFunctionReceiptParserAdapter', () => {
+  describe('SupabaseReceiptStorageAdapter', () => {
     it('should_create_short_lived_signed_url_for_private_receipt', async () => {
       // Arrange
       const createSignedUrl = jest.fn(async () => ({
@@ -160,37 +154,6 @@ describe('Infrastructure adapters integration', () => {
       // Assert
       expect(url).toBe('https://storage.local/signed?token=abc');
       expect(createSignedUrl).toHaveBeenCalledWith('hh-1/rcpt-1.jpg', 300);
-    });
-
-    it('should_throw_external_service_error_when_edge_function_fails', async () => {
-      // Arrange
-      const mockClient = {
-        functions: {
-          invoke: async () => ({ data: null, error: { message: 'OCR upstream 500' } }),
-        },
-      } as unknown as SupabaseClient;
-      const adapter = new EdgeFunctionReceiptParserAdapter(mockClient, 5000);
-
-      // Act & Assert
-      await expect(adapter.processUploadedReceipt('rcpt-1', 'hh-1')).rejects.toThrow(
-        ExternalServiceError,
-      );
-    });
-
-    it('should_throw_timeout_error_when_edge_function_exceeds_timeout', async () => {
-      // Arrange
-      const mockClient = {
-        functions: {
-          invoke: () =>
-            new Promise((resolve) => {
-              setTimeout(() => resolve({ data: null, error: null }), 200);
-            }),
-        },
-      } as unknown as SupabaseClient;
-      const adapter = new EdgeFunctionReceiptParserAdapter(mockClient, 20);
-
-      // Act & Assert
-      await expect(adapter.processUploadedReceipt('rcpt-1', 'hh-1')).rejects.toThrow(TimeoutError);
     });
 
     it('should_upload_decoded_base64_image_without_calling_fetch', async () => {
@@ -231,54 +194,6 @@ describe('Infrastructure adapters integration', () => {
       } finally {
         global.fetch = originalFetch;
       }
-    });
-
-    it('should_map_ocr_no_items_detected_error_from_edge_function_context', async () => {
-      // Arrange
-      const mockClient = {
-        functions: {
-          invoke: async () => ({
-            data: null,
-            error: {
-              message: 'Edge Function returned a non-2xx status code',
-              context: {
-                json: async () => ({ error: 'OCR_NO_ITEMS_DETECTED' }),
-              },
-            },
-          }),
-        },
-      } as unknown as SupabaseClient;
-      const adapter = new EdgeFunctionReceiptParserAdapter(mockClient, 5000);
-
-      // Act & Assert
-      await expect(adapter.processUploadedReceipt('rcpt-1', 'hh-1')).rejects.toMatchObject({
-        code: 'OCR_NO_ITEMS_DETECTED',
-        message: expect.stringContaining('No detectamos productos legibles'),
-      });
-    });
-
-    it('should_map_missing_gemini_api_key_error_from_edge_function_context', async () => {
-      // Arrange
-      const mockClient = {
-        functions: {
-          invoke: async () => ({
-            data: null,
-            error: {
-              message: 'Edge Function returned a non-2xx status code',
-              context: {
-                json: async () => ({ error: 'OCR_API_KEY_NOT_CONFIGURED' }),
-              },
-            },
-          }),
-        },
-      } as unknown as SupabaseClient;
-      const adapter = new EdgeFunctionReceiptParserAdapter(mockClient, 5000);
-
-      // Act & Assert
-      await expect(adapter.processUploadedReceipt('rcpt-1', 'hh-1')).rejects.toMatchObject({
-        code: 'OCR_API_KEY_NOT_CONFIGURED',
-        message: expect.stringContaining('GEMINI_API_KEY'),
-      });
     });
   });
 });

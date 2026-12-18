@@ -1,6 +1,6 @@
 import { ConfigurationError } from '../../domain/errors/AppError';
 
-export type OcrProviderMode = 'mlkit' | 'edge' | 'stub';
+export type OcrProviderMode = 'mlkit' | 'stub';
 
 export interface AppEnvConfig {
   readonly demoMode: boolean;
@@ -91,9 +91,9 @@ export function parseClientEnv(
   const supabaseAnonKey = readRequiredString(rawEnv, 'EXPO_PUBLIC_SUPABASE_ANON_KEY');
 
   const rawMode = (rawEnv.EXPO_PUBLIC_OCR_PROVIDER_MODE ?? 'mlkit').trim().toLowerCase();
-  if (rawMode !== 'mlkit' && rawMode !== 'edge' && rawMode !== 'stub') {
+  if (rawMode !== 'mlkit' && rawMode !== 'stub') {
     throw new ConfigurationError(
-      'EXPO_PUBLIC_OCR_PROVIDER_MODE must be "mlkit", "edge", or "stub"',
+      'EXPO_PUBLIC_OCR_PROVIDER_MODE must be "mlkit" or "stub"',
       'INVALID_OCR_MODE',
     );
   }
