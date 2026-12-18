@@ -6,7 +6,7 @@
     "orientation": "portrait",
     "scheme": "pantrygo",
     "userInterfaceStyle": "light",
-    "newArchEnabled": true,
+    "newArchEnabled": false,
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.pantrygo.app"
@@ -59,7 +59,9 @@
       "policy": "appVersion"
     },
     "updates": {
-      "url": "https://u.expo.dev/bc00ccf4-0554-475c-95b5-81fb124d6cba"
+      "url": "https://u.expo.dev/bc00ccf4-0554-475c-95b5-81fb124d6cba",
+      "fallbackToCacheTimeout": 0,
+      "checkAutomatically": "ON_LOAD"
     }
   }
 }

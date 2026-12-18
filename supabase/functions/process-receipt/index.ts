@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.47.10';
 import {
   GeminiReceiptInterpreter,
   inferLikelyLocation,
+  isDisposableBagLine,
   LOW_CONFIDENCE_THRESHOLD,
   OpenAiCompatibleReceiptInterpreter,
   ReceiptInterpreter,
@@ -12,6 +13,9 @@ const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
 const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+const DEFAULT_GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
+const DEFAULT_OCR_TIMEOUT_MS = 30_000;
 
 function jsonResponse(body: Record<string, unknown>, status: number): Response {
   return new Response(JSON.stringify(body), {
@@ -29,25 +33,43 @@ function getRequiredEnv(name: string): string {
 }
 
 function buildInterpreter(): ReceiptInterpreter {
-  const provider = (Deno.env.get('OCR_PROVIDER') ?? 'stub').trim().toLowerCase();
-  const timeoutMs = Number(Deno.env.get('OCR_REQUEST_TIMEOUT_MS') ?? '15000');
+  const apiKey = (
+    Deno.env.get('GEMINI_API_KEY') ??
+    Deno.env.get('OCR_PROVIDER_API_KEY') ??
+    ''
+  ).trim();
+  const rawProvider = (Deno.env.get('OCR_PROVIDER') ?? '').trim().toLowerCase();
+  const parsedTimeout = Number(Deno.env.get('OCR_REQUEST_TIMEOUT_MS') ?? String(DEFAULT_OCR_TIMEOUT_MS));
+  const timeoutMs =
+    Number.isFinite(parsedTimeout) && parsedTimeout > 0 ? parsedTimeout : DEFAULT_OCR_TIMEOUT_MS;
 
-  if (provider === 'stub') {
+  if (rawProvider === 'stub') {
     return new StubReceiptInterpreter();
   }
 
-  const apiKey = getRequiredEnv('OCR_PROVIDER_API_KEY');
-  const model = getRequiredEnv('OCR_PROVIDER_MODEL');
-  const baseUrl = getRequiredEnv('OCR_PROVIDER_BASE_URL');
-
-  if (provider === 'gemini') {
-    return new GeminiReceiptInterpreter(apiKey, model, baseUrl, timeoutMs);
-  }
-  if (provider === 'openai_compatible') {
+  if (rawProvider === 'openai_compatible') {
+    if (!apiKey) {
+      throw new Error('OCR_API_KEY_NOT_CONFIGURED');
+    }
+    const model = getRequiredEnv('OCR_PROVIDER_MODEL');
+    const baseUrl = getRequiredEnv('OCR_PROVIDER_BASE_URL').replace(/\/+$/, '');
     return new OpenAiCompatibleReceiptInterpreter(apiKey, model, baseUrl, timeoutMs);
   }
 
-  throw new Error(`UNSUPPORTED_OCR_PROVIDER:${provider}`);
+  if (rawProvider === 'gemini' || rawProvider === '') {
+    if (!apiKey) {
+      throw new Error('OCR_API_KEY_NOT_CONFIGURED');
+    }
+    const model = (Deno.env.get('OCR_PROVIDER_MODEL') ?? DEFAULT_GEMINI_MODEL).trim() || DEFAULT_GEMINI_MODEL;
+    const baseUrl = (
+      Deno.env.get('OCR_PROVIDER_BASE_URL') ?? DEFAULT_GEMINI_BASE_URL
+    )
+      .trim()
+      .replace(/\/+$/, '') || DEFAULT_GEMINI_BASE_URL;
+    return new GeminiReceiptInterpreter(apiKey, model, baseUrl, timeoutMs);
+  }
+
+  throw new Error(`UNSUPPORTED_OCR_PROVIDER:${rawProvider}`);
 }
 
 function inferMimeType(storagePath: string, blobType: string): string {
@@ -161,6 +183,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const lowConfidence =
         item.confidence === null || item.confidence < LOW_CONFIDENCE_THRESHOLD;
       const missingCoreField = !item.name || item.quantity === null;
+      const resolvedLocation = item.location ?? inferLikelyLocation(item.name ?? item.raw_line);
+      const isBag = isDisposableBagLine(item.name ?? item.raw_line);
       return {
         receipt_id: receiptId,
         raw_line: item.raw_line,
@@ -170,11 +194,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
         price: item.price,
         confidence: item.confidence,
         needs_review: lowConfidence || missingCoreField,
-        is_selected: !missingCoreField,
+        is_selected: !missingCoreField && !isBag,
         confirmed_name: item.name,
         confirmed_quantity: item.quantity,
         confirmed_unit: item.unit,
-        confirmed_location: inferLikelyLocation(item.name ?? item.raw_line),
+        confirmed_location: resolvedLocation,
       };
     });
 

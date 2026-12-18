@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import { Stack, useRouter, useSegments } from 'expo-router';
+import { ErrorBoundaryProps, Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { InAppNotificationBanner } from '../presentation/components/notifications/InAppNotificationBanner';
 import { Button } from '../presentation/components/ui/Button';
@@ -113,6 +113,18 @@ function RootNavigator(): React.JSX.Element {
         />
       </Stack>
       <Snackbar message={revocationNotice} onDismiss={dismissRevocationNotice} />
+    </View>
+  );
+}
+
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps): React.JSX.Element {
+  return (
+    <View style={styles.center}>
+      <Text style={styles.errorTitle}>Algo salió mal al abrir esta pantalla</Text>
+      <Text style={styles.errorText}>
+        {error.message?.trim() || 'Ocurrió un error inesperado. Podés reintentar sin perder tus datos.'}
+      </Text>
+      <Button label="Reintentar" onPress={() => void retry()} />
     </View>
   );
 }

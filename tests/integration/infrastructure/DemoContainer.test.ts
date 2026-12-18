@@ -89,8 +89,9 @@ describe('Demo mode container integration', () => {
     expect(shopping.items).toHaveLength(3);
     expect(receipt.status).toBe('needs_review');
     expect(confirmed.receipt.status).toBe('confirmed');
-    expect(confirmed.addedItems).toHaveLength(2);
-    expect(updatedInventory.totalActiveCount).toBe(6);
+    expect(confirmed.addedItems).toHaveLength(4);
+    expect(confirmed.completedShoppingCount).toBe(2);
+    expect(updatedInventory.totalActiveCount).toBe(8);
     expect(reminderSettings.preferences.enabled).toBe(true);
     expect(reminderSettings.upcomingDigestCount).toBeGreaterThan(0);
     expect(preview.isSampleFallback).toBe(false);

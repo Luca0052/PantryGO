@@ -218,6 +218,7 @@ function wireUseCases(deps: PortDependencies): AppContainer {
       guard,
       deps.logger,
       onInventoryChanged,
+      deps.shoppingRepository,
     ),
     discardOrDeleteReceipt: new DiscardOrDeleteReceiptUseCase(
       deps.receiptRepository,

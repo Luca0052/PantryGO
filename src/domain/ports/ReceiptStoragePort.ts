@@ -3,6 +3,7 @@ export interface UploadReceiptImageInput {
   readonly receiptKey: string;
   readonly localUri: string;
   readonly mimeType: string;
+  readonly base64Data?: string | null;
 }
 
 export interface ReceiptStoragePort {

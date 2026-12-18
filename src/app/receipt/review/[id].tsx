@@ -20,7 +20,7 @@ export default function ReceiptReviewScreen(): React.JSX.Element {
   useBlockHardwareBack();
   const layout = useResponsiveLayout();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { container, household } = useAppContext();
+  const { container, household, handleHouseholdError } = useAppContext();
   const router = useRouter();
 
   const [receipt, setReceipt] = useState<Receipt | null>(null);
@@ -41,11 +41,14 @@ export default function ReceiptReviewScreen(): React.JSX.Element {
         .map(toEditableReceiptLine);
       setLines(sortedLines);
     } catch (error) {
+      if (await handleHouseholdError(error)) {
+        return;
+      }
       setErrorMessage(presentErrorMessage(error));
     } finally {
       setIsLoading(false);
     }
-  }, [container, household, id]);
+  }, [container, household, id, handleHouseholdError]);
 
   useEffect(() => {
     void loadReview();
@@ -55,6 +58,14 @@ export default function ReceiptReviewScreen(): React.JSX.Element {
     setLines((prev) =>
       prev.map((line) => (line.receiptItemId === updated.receiptItemId ? updated : line)),
     );
+  };
+
+  const handleSelectAll = (): void => {
+    setLines((prev) => prev.map((line) => ({ ...line, isSelected: true })));
+  };
+
+  const handleDeselectAll = (): void => {
+    setLines((prev) => prev.map((line) => ({ ...line, isSelected: false })));
   };
 
   const handleConfirmSelected = async (): Promise<void> => {
@@ -67,12 +78,14 @@ export default function ReceiptReviewScreen(): React.JSX.Element {
         receiptId: receipt.id,
         items: lines.map((line) => {
           const parsedQty = line.quantityText.trim().replace(',', '.');
-          const qtyValue = parsedQty === '' ? null : Number(parsedQty);
+          const numericQty = parsedQty === '' ? null : Number(parsedQty);
+          const quantity =
+            numericQty === null ? null : Number.isFinite(numericQty) ? numericQty : Number.NaN;
           return {
             receiptItemId: line.receiptItemId,
             isSelected: line.isSelected,
             name: line.name,
-            quantity: qtyValue !== null && Number.isFinite(qtyValue) ? qtyValue : Number.NaN,
+            quantity,
             unit: line.unit,
             location: line.location,
           };
@@ -82,6 +95,9 @@ export default function ReceiptReviewScreen(): React.JSX.Element {
         router.replace('/(tabs)/kitchen');
       }
     } catch (error) {
+      if (await handleHouseholdError(error)) {
+        return;
+      }
       setErrorMessage(presentErrorMessage(error));
     } finally {
       setIsSubmitting(false);
@@ -95,6 +111,9 @@ export default function ReceiptReviewScreen(): React.JSX.Element {
       await container.discardOrDeleteReceipt.discard(household.id, receipt.id);
       router.replace('/(tabs)');
     } catch (error) {
+      if (await handleHouseholdError(error)) {
+        return;
+      }
       setErrorMessage(presentErrorMessage(error));
     } finally {
       setIsSubmitting(false);
@@ -109,6 +128,9 @@ export default function ReceiptReviewScreen(): React.JSX.Element {
       await container.uploadAndProcessReceipt.retryProcessing(household.id, receipt.id);
       await loadReview();
     } catch (error) {
+      if (await handleHouseholdError(error)) {
+        return;
+      }
       setErrorMessage(presentErrorMessage(error));
     } finally {
       setIsSubmitting(false);
@@ -157,6 +179,33 @@ export default function ReceiptReviewScreen(): React.JSX.Element {
       </View>
 
       <ErrorBanner message={errorMessage} />
+
+      {lines.length > 0 ? (
+        <View style={styles.bulkRow}>
+          <Button
+            label="Seleccionar todos"
+            variant="secondary"
+            disabled={isSubmitting || selectedCount === lines.length}
+            onPress={handleSelectAll}
+            style={styles.bulkButton}
+          />
+          <Button
+            label="Deseleccionar todos"
+            variant="secondary"
+            disabled={isSubmitting || selectedCount === 0}
+            onPress={handleDeselectAll}
+            style={styles.bulkButton}
+          />
+        </View>
+      ) : (
+        <View style={styles.emptyCard}>
+          <Text style={styles.emptyTitle}>No encontramos productos en este ticket</Text>
+          <Text style={styles.emptyText}>
+            Tocá &quot;{esAR.receipts.retryProcessing}&quot; para volver a leer la foto o descartá
+            el ticket para sacar una imagen más clara.
+          </Text>
+        </View>
+      )}
 
       {lines.map((line) => (
         <ReceiptReviewLineCard key={line.receiptItemId} line={line} onChange={handleUpdateLine} />
@@ -222,6 +271,34 @@ const styles = StyleSheet.create({
     color: colors.primary,
     fontSize: typography.small,
     fontWeight: '700',
+  },
+  bulkRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    marginBottom: spacing.xs,
+  },
+  bulkButton: {
+    flex: 1,
+    minWidth: 140,
+  },
+  emptyCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.md,
+    gap: spacing.xs,
+  },
+  emptyTitle: {
+    fontSize: typography.body,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  emptyText: {
+    fontSize: typography.caption,
+    lineHeight: 20,
+    color: colors.textSecondary,
   },
   actions: {
     gap: spacing.sm,

@@ -17,6 +17,7 @@ interface SelectedImageAsset {
   readonly mimeType: string;
   readonly fileSize: number;
   readonly idempotencyKey: string;
+  readonly base64Data: string | null;
 }
 
 const DEMO_SAMPLE_RECEIPT_URI =
@@ -27,7 +28,7 @@ const DEMO_SAMPLE_RECEIPT_URI =
 
 export default function ReceiptCaptureScreen(): React.JSX.Element {
   useBlockHardwareBack();
-  const { container, household, isDemoMode } = useAppContext();
+  const { container, household, isDemoMode, handleHouseholdError } = useAppContext();
   const router = useRouter();
   const layout = useResponsiveLayout();
 
@@ -40,12 +41,20 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
       return;
     }
     const picked = result.assets[0];
+    const base64Data = picked.base64 ?? null;
+    const estimatedBytes =
+      picked.fileSize && picked.fileSize > 0
+        ? picked.fileSize
+        : base64Data
+          ? Math.max(1, Math.floor((base64Data.length * 3) / 4))
+          : 0;
     setErrorMessage(null);
     setAsset({
       uri: picked.uri,
       mimeType: picked.mimeType ?? 'image/jpeg',
-      fileSize: picked.fileSize ?? 0,
+      fileSize: estimatedBytes,
       idempotencyKey: `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+      base64Data,
     });
   };
 
@@ -57,8 +66,9 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
     }
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
-      quality: 0.85,
+      quality: 0.75,
       exif: false,
+      base64: true,
     });
     handleAssetSelection(result);
   };
@@ -71,8 +81,9 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
     }
     const result = await ImagePicker.launchCameraAsync({
       mediaTypes: ['images'],
-      quality: 0.85,
+      quality: 0.75,
       exif: false,
+      base64: true,
     });
     handleAssetSelection(result);
   };
@@ -84,6 +95,7 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
       mimeType: 'image/png',
       fileSize: 2048,
       idempotencyKey: `demo-${Date.now()}`,
+      base64Data: null,
     });
   };
 
@@ -104,10 +116,14 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
         mimeType: validated.mimeType,
         fileSizeBytes: validated.fileSizeBytes,
         idempotencyKey: asset.idempotencyKey,
+        base64Data: asset.base64Data,
       });
 
       router.replace(`/receipt/review/${receipt.id}`);
     } catch (error) {
+      if (await handleHouseholdError(error)) {
+        return;
+      }
       setErrorMessage(presentErrorMessage(error));
     } finally {
       setIsProcessing(false);
@@ -131,6 +147,12 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
         Subí una foto clara del ticket. Vas a poder revisar y corregir cada producto antes de
         sumarlo a Mi cocina.
       </Text>
+      <View style={styles.tipBox}>
+        <Text style={styles.tipText}>
+          Tip: apoyá el ticket bien estirado y con buena luz para capturar toda la lista de una sola
+          vez.
+        </Text>
+      </View>
 
       <ErrorBanner message={errorMessage} />
 
@@ -192,6 +214,18 @@ const styles = StyleSheet.create({
     fontSize: typography.caption,
     lineHeight: 20,
     color: colors.textSecondary,
+  },
+  tipBox: {
+    backgroundColor: colors.primarySoft,
+    borderRadius: radii.md,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+  },
+  tipText: {
+    fontSize: typography.small,
+    lineHeight: 18,
+    color: colors.primary,
+    fontWeight: '600',
   },
   buttonRow: {
     flexDirection: 'row',

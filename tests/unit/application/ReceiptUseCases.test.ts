@@ -12,6 +12,7 @@ import {
   InMemoryInventoryRepository,
   InMemoryReceiptRepository,
   InMemoryReceiptStorage,
+  InMemoryShoppingRepository,
 } from '../../helpers/inMemoryAdapters';
 
 describe('Receipt use cases', () => {
@@ -26,6 +27,7 @@ describe('Receipt use cases', () => {
     const receiptStorage = new InMemoryReceiptStorage();
     const receiptParser = new FakeReceiptParser(receiptRepo);
     const inventoryRepo = new InMemoryInventoryRepository();
+    const shoppingRepo = new InMemoryShoppingRepository();
     const guard = new HouseholdAccessGuard(authPort, householdRepo);
     const logger = new FakeLogger();
 
@@ -34,6 +36,7 @@ describe('Receipt use cases', () => {
       receiptStorage,
       receiptParser,
       inventoryRepo,
+      shoppingRepo,
       uploadAndProcess: new UploadAndProcessReceiptUseCase(
         receiptRepo,
         receiptStorage,
@@ -42,7 +45,14 @@ describe('Receipt use cases', () => {
         logger,
       ),
       getReview: new GetReceiptReviewUseCase(receiptRepo, receiptStorage, guard),
-      confirmReceipt: new ConfirmReceiptUseCase(receiptRepo, inventoryRepo, guard, logger),
+      confirmReceipt: new ConfirmReceiptUseCase(
+        receiptRepo,
+        inventoryRepo,
+        guard,
+        logger,
+        undefined,
+        shoppingRepo,
+      ),
       discardOrDelete: new DiscardOrDeleteReceiptUseCase(
         receiptRepo,
         receiptStorage,
@@ -163,5 +173,69 @@ describe('Receipt use cases', () => {
 
     // Act & Assert
     await expect(getReview.getForReview('hh-other', 'rcpt-1')).rejects.toThrow(ForbiddenError);
+  });
+
+  it('should_allow_null_quantity_and_auto_complete_matching_shopping_list_items', async () => {
+    // Arrange
+    const { uploadAndProcess, getReview, confirmReceipt, inventoryRepo, shoppingRepo } = setup();
+    const list = await shoppingRepo.getOrCreateDefaultList('hh-1');
+    const lechePending = await shoppingRepo.createItem({
+      shoppingListId: list.id,
+      name: 'Leche entera',
+      quantity: 1,
+      unit: 'L',
+      createdBy: 'user-1',
+    });
+    const yerbaPending = await shoppingRepo.createItem({
+      shoppingListId: list.id,
+      name: 'Yerba mate',
+      quantity: 1,
+      unit: 'kg',
+      createdBy: 'user-1',
+    });
+
+    const processed = await uploadAndProcess.execute({
+      householdId: 'hh-1',
+      localUri: 'file:///tmp/ticket-null-qty.jpg',
+      mimeType: 'image/jpeg',
+      fileSizeBytes: 180_000,
+    });
+    const review = await getReview.getForReview('hh-1', processed.id);
+
+    // Act
+    const confirmed = await confirmReceipt.execute({
+      householdId: 'hh-1',
+      receiptId: processed.id,
+      items: [
+        {
+          receiptItemId: review.items[0]!.id,
+          isSelected: true,
+          name: 'Leche entera',
+          quantity: null,
+          unit: null,
+          location: 'fridge',
+        },
+        {
+          receiptItemId: review.items[1]!.id,
+          isSelected: false,
+          name: 'Arroz largo fino',
+          quantity: 1,
+          unit: 'kg',
+          location: 'pantry',
+        },
+      ],
+    });
+
+    // Assert
+    expect(confirmed.addedItems).toHaveLength(1);
+    expect(confirmed.addedItems[0]!.quantity).toBeNull();
+    expect(confirmed.completedShoppingCount).toBe(1);
+    expect(inventoryRepo.items).toHaveLength(1);
+
+    const updatedLeche = await shoppingRepo.findItemById(lechePending.id, list.id);
+    const updatedYerba = await shoppingRepo.findItemById(yerbaPending.id, list.id);
+    expect(updatedLeche?.isCompleted).toBe(true);
+    expect(updatedLeche?.addedToInventory).toBe(true);
+    expect(updatedYerba?.isCompleted).toBe(false);
   });
 });

@@ -192,5 +192,93 @@ describe('Infrastructure adapters integration', () => {
       // Act & Assert
       await expect(adapter.processUploadedReceipt('rcpt-1', 'hh-1')).rejects.toThrow(TimeoutError);
     });
+
+    it('should_upload_decoded_base64_image_without_calling_fetch', async () => {
+      // Arrange
+      const originalFetch = global.fetch;
+      const fetchSpy = jest.fn();
+      global.fetch = fetchSpy as unknown as typeof fetch;
+
+      const upload = jest.fn(async () => ({ data: { path: 'hh-1/key-1.jpg' }, error: null }));
+      const mockClient = {
+        storage: {
+          from: () => ({ upload }),
+        },
+      } as unknown as SupabaseClient;
+      const adapter = new SupabaseReceiptStorageAdapter(mockClient);
+
+      try {
+        // Act ('PantryGO' -> 8 bytes in UTF-8)
+        const storagePath = await adapter.uploadPrivateImage({
+          householdId: 'hh-1',
+          receiptKey: 'key-1',
+          localUri: 'file:///storage/emulated/0/DCIM/ticket.jpg',
+          mimeType: 'image/jpeg',
+          base64Data: 'UGFudHJ5R08=',
+        });
+
+        // Assert
+        expect(storagePath).toBe('hh-1/key-1.jpg');
+        expect(fetchSpy).not.toHaveBeenCalled();
+        expect(upload).toHaveBeenCalledTimes(1);
+        const [uploadedPath, uploadedBody] = upload.mock.calls[0] as unknown as [
+          string,
+          ArrayBuffer,
+        ];
+        expect(uploadedPath).toBe('hh-1/key-1.jpg');
+        expect(uploadedBody).toBeInstanceOf(ArrayBuffer);
+        expect(uploadedBody.byteLength).toBe(8);
+      } finally {
+        global.fetch = originalFetch;
+      }
+    });
+
+    it('should_map_ocr_no_items_detected_error_from_edge_function_context', async () => {
+      // Arrange
+      const mockClient = {
+        functions: {
+          invoke: async () => ({
+            data: null,
+            error: {
+              message: 'Edge Function returned a non-2xx status code',
+              context: {
+                json: async () => ({ error: 'OCR_NO_ITEMS_DETECTED' }),
+              },
+            },
+          }),
+        },
+      } as unknown as SupabaseClient;
+      const adapter = new EdgeFunctionReceiptParserAdapter(mockClient, 5000);
+
+      // Act & Assert
+      await expect(adapter.processUploadedReceipt('rcpt-1', 'hh-1')).rejects.toMatchObject({
+        code: 'OCR_NO_ITEMS_DETECTED',
+        message: expect.stringContaining('No detectamos productos legibles'),
+      });
+    });
+
+    it('should_map_missing_gemini_api_key_error_from_edge_function_context', async () => {
+      // Arrange
+      const mockClient = {
+        functions: {
+          invoke: async () => ({
+            data: null,
+            error: {
+              message: 'Edge Function returned a non-2xx status code',
+              context: {
+                json: async () => ({ error: 'OCR_API_KEY_NOT_CONFIGURED' }),
+              },
+            },
+          }),
+        },
+      } as unknown as SupabaseClient;
+      const adapter = new EdgeFunctionReceiptParserAdapter(mockClient, 5000);
+
+      // Act & Assert
+      await expect(adapter.processUploadedReceipt('rcpt-1', 'hh-1')).rejects.toMatchObject({
+        code: 'OCR_API_KEY_NOT_CONFIGURED',
+        message: expect.stringContaining('GEMINI_API_KEY'),
+      });
+    });
   });
 });

@@ -16,6 +16,7 @@ export interface UploadReceiptCommand {
   readonly mimeType: string;
   readonly fileSizeBytes: number;
   readonly idempotencyKey?: string | null;
+  readonly base64Data?: string | null;
 }
 
 export class UploadAndProcessReceiptUseCase {
@@ -48,6 +49,7 @@ export class UploadAndProcessReceiptUseCase {
       receiptKey,
       localUri: command.localUri,
       mimeType: command.mimeType,
+      base64Data: command.base64Data ?? null,
     });
 
     const receipt = await this.receiptRepository.create({

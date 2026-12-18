@@ -6,6 +6,75 @@ import {
 } from '../../domain/ports/ReceiptStoragePort';
 
 const RECEIPT_BUCKET_NAME = 'receipt-images';
+const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const BASE64_LOOKUP = new Int16Array(128).fill(-1);
+for (let idx = 0; idx < BASE64_ALPHABET.length; idx += 1) {
+  BASE64_LOOKUP[BASE64_ALPHABET.charCodeAt(idx)] = idx;
+}
+
+function decodeBase64CharCode(code: number): number {
+  if (code < 0 || code >= BASE64_LOOKUP.length) {
+    return -1;
+  }
+  return BASE64_LOOKUP[code] ?? -1;
+}
+
+export function base64ToArrayBuffer(rawBase64: string): ArrayBuffer {
+  const normalized = rawBase64
+    .replace(/\s+/g, '')
+    .replace(/-/g, '+')
+    .replace(/_/g, '/')
+    .replace(/=+$/, '');
+
+  if (normalized.length === 0 || normalized.length % 4 === 1) {
+    throw new Error('INVALID_BASE64');
+  }
+
+  const byteLength = Math.floor((normalized.length * 3) / 4);
+  const bytes = new Uint8Array(byteLength);
+  let writeOffset = 0;
+
+  for (let i = 0; i < normalized.length; i += 4) {
+    const c0 = decodeBase64CharCode(normalized.charCodeAt(i));
+    const c1 = decodeBase64CharCode(normalized.charCodeAt(i + 1));
+    const hasC2 = i + 2 < normalized.length;
+    const hasC3 = i + 3 < normalized.length;
+    const c2 = hasC2 ? decodeBase64CharCode(normalized.charCodeAt(i + 2)) : 0;
+    const c3 = hasC3 ? decodeBase64CharCode(normalized.charCodeAt(i + 3)) : 0;
+
+    if (c0 < 0 || c1 < 0 || c2 < 0 || c3 < 0) {
+      throw new Error('INVALID_BASE64');
+    }
+
+    bytes[writeOffset] = (c0 << 2) | (c1 >> 4);
+    writeOffset += 1;
+
+    if (hasC2 && writeOffset < byteLength) {
+      bytes[writeOffset] = ((c1 & 0x0f) << 4) | (c2 >> 2);
+      writeOffset += 1;
+    }
+
+    if (hasC3 && writeOffset < byteLength) {
+      bytes[writeOffset] = ((c2 & 0x03) << 6) | c3;
+      writeOffset += 1;
+    }
+  }
+
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+}
+
+function extractDataUriBase64(uri: string): string | null {
+  if (!uri.startsWith('data:')) {
+    return null;
+  }
+  const marker = ';base64,';
+  const markerIndex = uri.indexOf(marker);
+  if (markerIndex === -1) {
+    return null;
+  }
+  const encoded = uri.slice(markerIndex + marker.length).trim();
+  return encoded.length > 0 ? encoded : null;
+}
 
 function resolveExtension(mimeType: string): string {
   switch (mimeType.toLowerCase()) {
@@ -27,8 +96,13 @@ export class SupabaseReceiptStorageAdapter implements ReceiptStoragePort {
 
     let arrayBuffer: ArrayBuffer;
     try {
-      const response = await fetch(input.localUri);
-      arrayBuffer = await response.arrayBuffer();
+      const inlineBase64 = input.base64Data?.trim() || extractDataUriBase64(input.localUri);
+      if (inlineBase64) {
+        arrayBuffer = base64ToArrayBuffer(inlineBase64);
+      } else {
+        const response = await fetch(input.localUri);
+        arrayBuffer = await response.arrayBuffer();
+      }
     } catch (error) {
       throw new InfrastructureError(
         'No pudimos leer la imagen seleccionada desde el dispositivo.',
