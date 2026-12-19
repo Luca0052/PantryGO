@@ -175,4 +175,41 @@ describe('OnDeviceMlKitReceiptParserAdapter', () => {
       }),
     ).rejects.toBeInstanceOf(ExternalServiceError);
   });
+
+  it('should_reparse_when_retrying_a_needs_review_receipt_and_skip_confirmed_receipts', async () => {
+    // Arrange
+    const { mockClient, insertedRows } = buildSupabaseMock({
+      receiptStatus: 'needs_review',
+      storageDownloadBytes: new Uint8Array([80, 97, 110]),
+    });
+    const ocrEngine: MlKitOcrEnginePort = {
+      isAvailable: () => true,
+      recognizeFromUri: jest.fn(),
+      recognizeFromBase64: jest.fn(async () => ({
+        fullText:
+          'GASEOSA COLA REGULAR COCA COLA LATA X 35\n1 x 1500,00 (21.00%)-[16.37%]  1500.00',
+        lines: [],
+      })),
+    };
+    const adapter = new OnDeviceMlKitReceiptParserAdapter(mockClient, ocrEngine);
+
+    // Act: retry on needs_review should re-run ML Kit and replace items
+    const retried = await adapter.processUploadedReceipt('rcpt-1', 'hh-1');
+
+    // Assert
+    expect(retried).toEqual({
+      receiptId: 'rcpt-1',
+      status: 'needs_review',
+      itemCount: 1,
+    });
+    expect(ocrEngine.recognizeFromBase64).toHaveBeenCalledTimes(1);
+    expect(insertedRows).toHaveLength(1);
+
+    // Confirmed receipts remain strictly idempotent
+    const { mockClient: confirmedClient } = buildSupabaseMock({ receiptStatus: 'confirmed' });
+    const confirmedAdapter = new OnDeviceMlKitReceiptParserAdapter(confirmedClient, ocrEngine);
+    const confirmedResult = await confirmedAdapter.processUploadedReceipt('rcpt-1', 'hh-1');
+    expect(confirmedResult).toEqual({ receiptId: 'rcpt-1', status: 'confirmed' });
+    expect(ocrEngine.recognizeFromBase64).toHaveBeenCalledTimes(1);
+  });
 });

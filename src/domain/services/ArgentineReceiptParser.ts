@@ -49,20 +49,29 @@ interface ActiveBoxRow {
 }
 
 interface StandaloneQuantityInfo {
+  readonly rawLine: string;
   readonly quantity: number;
   readonly unit: MeasurementUnit;
-  readonly totalPrice: number | null;
-  readonly unitPrice: number | null;
+  readonly totalPrice: number;
+  readonly unitPrice: number;
+  readonly hasExplicitTotal: boolean;
+  readonly confidence: number | null;
+}
+
+interface PendingDescription {
+  readonly text: string;
+  readonly confidence: number | null;
 }
 
 const KNOWN_ARGENTINE_CHAINS: ReadonlyArray<{ readonly pattern: RegExp; readonly label: string }> = [
+  { pattern: /\bcarrefour\b|\binc\s+s\.?a\.?\b|\b30-68731043-4\b/i, label: 'Carrefour' },
   { pattern: /\bcoto\b/i, label: 'Coto' },
-  { pattern: /\bcarrefour\b/i, label: 'Carrefour' },
   { pattern: /\bdia\s*%|\bdia\s+argentina|\bsupermercados?\s+dia\b/i, label: 'Día' },
   { pattern: /\bjumbo\b/i, label: 'Jumbo' },
   { pattern: /\bdisco\b/i, label: 'Disco' },
   { pattern: /\bvea\b/i, label: 'Vea' },
-  { pattern: /\bchango\s*mas\b/i, label: 'Changomás' },
+  { pattern: /\bcencosud\b/i, label: 'Jumbo / Disco / Vea' },
+  { pattern: /\bchango\s*mas\b|\bdorinka\b/i, label: 'Changomás' },
   { pattern: /\bla\s+anonima\b/i, label: 'La Anónima' },
   { pattern: /\bmakro\b/i, label: 'Makro' },
   { pattern: /\bdiarco\b/i, label: 'Diarco' },
@@ -71,25 +80,61 @@ const KNOWN_ARGENTINE_CHAINS: ReadonlyArray<{ readonly pattern: RegExp; readonly
   { pattern: /\btoledo\b/i, label: 'Toledo' },
 ];
 
-const TOTAL_CUTOFF_REGEX =
-  /^(?:total(?:\s+a\s+pagar|\s+compra|\s+general|\s+neto)?|importe\s+total)\b/i;
+const FOOTER_CUTOFF_REGEX =
+  /^(?:t\s*o\s*t\s*a\s*l(?:\s+a\s+pagar|\s+compra|\s+general|\s+neto)?\b|importe\s+total\b|regimen\s+de\s+transparencia|transparencia\s+fiscal|iva\s+contenido\b|otros\s+tributos\b|imp\.?\s*internos\b|impuestos\s+internos\b|los\s+impuestos\s+informados|pago\s+(?:efectivo|tarjeta|debito|credito|con\b)|suma\s+de\s+sus\s+pagos|forma\s+de\s+pago|medio\s+de\s+pago|factura\s+electronica\b|c\.?a\.?e\.?\s*:?\s*\d)/i;
 
-const FISCAL_OR_HEADER_NOISE_REGEX =
-  /^(?:c\.?u\.?i\.?t\.?|ing\.?\s*brut|iibb\b|iva\b|a\s+consumidor\s+final|consumidor\s+final|responsable\s+inscripto|orientacion\s+al\s+consumidor|defensa\s+del\s+consumidor|inicio\s+(?:de\s+)?activ|factura\b|tique\b|ticket\b|original\b|duplicado\b|cod\.?\s*\d|comprobante\b|nro\.?\s*(?:comp|ticket|fact|caja)|p\.?v\.?\s*\d|punto\s+de\s+venta|cajero\b|caja\b|sucursal\b|fecha\b|hora\b|c\.?a\.?e\.?\b|vto\.?\s*cae|afip\b|arca\b|gracias\s+por|conserve\s+su|tel\.?:?|0800|www\.|http|av\.?\s|calle\s|c\.?p\.?\s*\d|caba\b|buenos\s+aires\b|argentina\b|reg\.?\s*nacional|cant\.?\s+desc|descripcion\s+importe|articulos?\s+vendidos)/i;
+const FISCAL_OR_HEADER_PREFIX_REGEX =
+  /^(?:c\.?u\.?i\.?[tl]\.?|ing\.?\s*brut|iibb\b|ibcm\b|iva\b|a\s+consumidor\s+final|consumidor\s+final|responsable\s+inscripto|monotributo\b|orientaci[o0]n\s+al\s+cons|defensa\s+del?\s+cons|in[it]c[it]o\s+(?:de\s+)?act|factura\b|tique\b|ticket\b|original\b|duplicado\b|cod\.?\s*\d|comprobante\b|nro\.?\s*(?:comp|ticket|fact|caja|t\b)|p\.?v\.?\s*(?:nro|\d)|punto\s+de\s+venta|cajero|caja\b|sucursal\b|fecha\b|hora\b|c\.?a\.?e\.?\b|vto\.?\s*cae|afip\b|arca\b|gracias\s+por|conserve\s+su|tel\.?:?|celu\b|celular\b|0-?[8s]00|www\.|http|av\.?\s*[a-z]|avenida\s|calle\s|bvar\.?\s|bv\.?\s|ruta\s|c\.?p\.?\s*\d|caba\b|buenos\s+aires\b|argentina\b|reg\.?\s*nacional|cant\.?\s+desc|descripcion\s+importe|articulos?\s+vendidos|d\.?n\.?i\.?\b)/i;
+
+const FISCAL_OR_HEADER_ANYWHERE_REGEX =
+  /(?:\bc\.?u\.?i\.?[tl]\.?\b|\b(?:20|23|27|30|33)-\d{7,8}-\d\b|\b(?:iibb|ibcm)\b|\bd\.?n\.?i\.?\b|\b(?:celu|celular|whatsapp|tel\.?:)\b|\b0-?[8s]00-\d{3}-\d{4}\b|\b11-\d{4}-\d{4}\b|orientaci[o0]n\s+al\s+cons|defensa\s+del?\s+cons|act[ti]v[ti]d[a-z]*\s+comerc|comerctal\s*:|consumidor\s+final|responsable\s+inscripto|factura\s+[abc]\b|factura\s+electronica|punto\s+de\s+venta|p\.?v\.?\s*nro|cajero\/?a\b|iva\s+contenido|otros\s+tributos|imp\.?\s*internos|transparencia\s+fiscal|suma\s+de\s+sus\s+pagos)/i;
 
 const SUMMARY_OR_PAYMENT_REGEX =
-  /^(?:sub\s*total|subtotal|total\b|percep|redondeo\b|neto\s+gravado|efectivo\b|tarjeta\b|visa\b|mastercard\b|cabal\b|amex\b|maestro\b|debito\b|credito\b|mercado\s*pago\b|modo\b|qr\b|vuelto\b|su\s+vuelto|cambio\b|suma\s+de\s+sus\s+pagos|cuotas?\b|plan\s+v|lote\b|cupon\b|autoriz|recargo\b|pago\b)/i;
+  /^(?:sub\s*total|subtotal|t\s*o\s*t\s*a\s*l\b|percep|redondeo\b|neto\s+gravado|efectivo\b|tarjeta\b|visa\b|mastercard\b|cabal\b|amex\b|maestro\b|debito\b|credito\b|mercado\s*pago\b|modo\b|qr\b|vuelto\b|su\s+vuelto|cambio\b|suma\s+de\s+sus\s+pagos|cuotas?\b|plan\s+v|lote\b|cupon\b|autoriz|recargo\b|pago\b)/i;
 
 const DISCOUNT_OR_PROMO_REGEX =
   /^(?:dto\.?\b|descuento\b|bonif|promo\b|ahorro\b|oferta\b|2da\s+unid|3x2\b|2x1\b|4x3\b|reintegro\b|desc\.?\s)/i;
 
 const NEGATIVE_AMOUNT_REGEX = /(?:^|\s)(?:-\s*\$?\s*\d[\d.,]*|\$?\s*\d[\d.,]*-)\s*$/;
 
-const STANDALONE_QUANTITY_ROW_REGEX =
-  /^\s*(\d+(?:[.,]\d{1,3})?)\s*(kgm|kgs?|grs?|g|lts?|l|ml|cc|un|und|u|paq)?\s*[xX*]\s*\$?\s*(\d[\d.,]*)(?:\s+(?:\$\s*)?(\d[\d.,]*)(?:\s*(?:\(\d+(?:[.,]\d+)?\)|\[\d+(?:[.,]\d+)?\]|[A-Z*]))?)?\s*$/i;
+const STANDALONE_BARCODE_REGEX = /^\s*\d{6,14}\s*$/;
+
+const STANDALONE_QUANTITY_PREFIX_REGEX =
+  /^\s*(\d+(?:[.,]\d{1,3})?)\s*(kgm|kgs?|grs?|g|lts?|l|ml|cc|unid(?:ades)?|und|un|u|paq)?\s*[xX*]\s*\$?\s*(\d{1,3}(?:\.\d{3})+,\d{1,2}|\d+[.,]\d{1,2}|\d{1,3}(?:\.\d{3})+|\d+)\b(.*)$/i;
 
 const TRAILING_PRICE_REGEX =
-  /(?:\s+|\$)(\$?\s*\d{1,3}(?:\.\d{3})*,\d{2}|\$?\s*\d+\.\d{2}|\$\s*\d{1,3}(?:\.\d{3})+|\$\s*\d+)(?:\s*(?:\(\d+(?:[.,]\d+)?\)|\[\d+(?:[.,]\d+)?\]|[A-Z*]))?\s*$/;
+  /(?:\s+|\$)(\$?\s*\d{1,3}(?:\.\d{3})*,\d{2}|\$?\s*\d+\.\d{2}|\$\s*\d{1,3}(?:\.\d{3})+|\$\s*\d+)(?:\s*(?:\(\d+(?:[.,]\d+)?%?\)|\[\d+(?:[.,]\d+)?%?\]|[A-Z*]))?\s*$/;
+
+const STANDALONE_PRICE_ONLY_REGEX =
+  /^\s*\$?\s*(\d{1,3}(?:\.\d{3})*,\d{2}|\d+\.\d{2})(?:\s*(?:\(\d+(?:[.,]\d+)?%?\)|\[\d+(?:[.,]\d+)?%?\]|[A-Z*]))?\s*$/;
+
+const SECTION_CATEGORY_HEADERS = new Set([
+  'bebidas',
+  'almacen',
+  'lacteos',
+  'frescos',
+  'congelados',
+  'limpieza',
+  'perfumeria',
+  'verduleria',
+  'frutas y verduras',
+  'carniceria',
+  'carnes',
+  'panaderia',
+  'fiambreria',
+  'fiambres',
+  'quesos',
+  'fiambres y quesos',
+  'pastas',
+  'desayuno',
+  'golosinas',
+  'kiosco',
+  'mascotas',
+  'bazar',
+  'hogar',
+  'bodega',
+  'rotiseria',
+]);
 
 const PACKAGED_ITEM_KEYWORDS = [
   'fideos',
@@ -114,7 +159,6 @@ const DROP_PACKAGING_TOKENS = new Set([
   'tetra',
   'doy',
   'pet',
-  'bot',
   'env',
   'caj',
   'fco',
@@ -176,6 +220,32 @@ const ABBREVIATION_MAP: Readonly<Record<string, string>> = {
   mataraz: 'Matarazzo',
   lucchet: 'Lucchetti',
   paulina: 'Paulina',
+  mecklenburger: 'Mecklenburger',
+  playadito: 'Playadito',
+  quilmes: 'Quilmes',
+  brahma: 'Brahma',
+  patagonia: 'Patagonia',
+  pepsi: 'Pepsi',
+  sprite: 'Sprite',
+  fanta: 'Fanta',
+  arcor: 'Arcor',
+  bagley: 'Bagley',
+  terrabusi: 'Terrabusi',
+  marolio: 'Marolio',
+  natura: 'Natura',
+  paty: 'Paty',
+  swift: 'Swift',
+  paladini: 'Paladini',
+  fargo: 'Fargo',
+  bimbo: 'Bimbo',
+  casancrem: 'Casancrem',
+  finlandia: 'Finlandia',
+  ilolay: 'Ilolay',
+  tregar: 'Tregar',
+  milkaut: 'Milkaut',
+  sancor: 'Sancor',
+  danone: 'Danone',
+  villavicencio: 'Villavicencio',
   arr: 'arroz',
   lgo: 'largo',
   fin: 'fino',
@@ -253,6 +323,10 @@ function horizontalOverlapRatio(a: OcrDetectedLine, b: OcrDetectedLine): number 
   return overlap / Math.min(widthA, widthB);
 }
 
+function horizontalGap(a: OcrDetectedLine, b: OcrDetectedLine): number {
+  return Math.max(0, a.left - b.right, b.left - a.right);
+}
+
 export function stitchHorizontalRows(observation: OcrReceiptObservation): readonly StitchedReceiptRow[] {
   const nonEmptyLines = observation.lines.filter((line) => line.text.trim().length > 0);
   const boxedLines = nonEmptyLines.filter((line) => line.hasBox && line.bottom > line.top);
@@ -272,7 +346,8 @@ export function stitchHorizontalRows(observation: OcrReceiptObservation): readon
     .map((line) => Math.max(1, line.bottom - line.top))
     .sort((a, b) => a - b);
   const medianHeight = heights[Math.floor(heights.length / 2)] ?? 20;
-  const yTolerance = Math.max(8, medianHeight * 0.55);
+  const nearTolerance = Math.max(8, medianHeight * 0.5);
+  const columnTolerance = Math.max(10, medianHeight * 0.68);
 
   const sortedByY = [...boxedLines].sort((a, b) => {
     const centerA = (a.top + a.bottom) / 2;
@@ -291,14 +366,20 @@ export function stitchHorizontalRows(observation: OcrReceiptObservation): readon
     let bestDelta = Number.POSITIVE_INFINITY;
 
     for (const row of rows) {
-      const delta = Math.abs(centerY - row.meanCenterY);
-      if (delta > yTolerance || delta >= bestDelta) {
-        continue;
-      }
       const overlapsExisting = row.segments.some(
         (existing) => horizontalOverlapRatio(line, existing) >= 0.45,
       );
-      if (!overlapsExisting) {
+      if (overlapsExisting) {
+        continue;
+      }
+
+      const minGapX = row.segments.reduce(
+        (minGap, existing) => Math.min(minGap, horizontalGap(line, existing)),
+        Number.POSITIVE_INFINITY,
+      );
+      const allowedTolerance = minGapX > medianHeight ? columnTolerance : nearTolerance;
+      const delta = Math.abs(centerY - row.meanCenterY);
+      if (delta <= allowedTolerance && delta < bestDelta) {
         bestRow = row;
         bestDelta = delta;
       }
@@ -382,8 +463,16 @@ function mapUnitToken(rawUnit: string | undefined): MeasurementUnit {
   return 'unidad';
 }
 
-function parseStandaloneQuantityRow(rowText: string): StandaloneQuantityInfo | null {
-  const match = STANDALONE_QUANTITY_ROW_REGEX.exec(rowText);
+function countLetters(text: string): number {
+  const matches = text.match(/[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ]/g);
+  return matches ? matches.length : 0;
+}
+
+function parseStandaloneQuantityRow(
+  rowText: string,
+  confidence: number | null,
+): StandaloneQuantityInfo | null {
+  const match = STANDALONE_QUANTITY_PREFIX_REGEX.exec(rowText);
   if (!match) {
     return null;
   }
@@ -392,13 +481,44 @@ function parseStandaloneQuantityRow(rowText: string): StandaloneQuantityInfo | n
   if (quantity === null || unitPrice === null) {
     return null;
   }
+
+  const rest = match[4] ?? '';
+  let extractedTotal: number | null = null;
+  let restWithoutTotal = rest;
+
+  const trailingMatch = TRAILING_PRICE_REGEX.exec(rest);
+  if (trailingMatch) {
+    extractedTotal = parseArgentinePrice(trailingMatch[1] ?? '');
+    restWithoutTotal = rest.slice(0, trailingMatch.index);
+  } else {
+    const standaloneTotal = STANDALONE_PRICE_ONLY_REGEX.exec(rest);
+    if (standaloneTotal) {
+      extractedTotal = parseArgentinePrice(standaloneTotal[1] ?? '');
+      restWithoutTotal = '';
+    }
+  }
+
+  const strippedRest = restWithoutTotal
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/\b(?:c\/u|kgm?|grs?|lts?|un|iva)\b/gi, ' ')
+    .replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑüÜ]/g, '');
+
+  if (strippedRest.length > 2) {
+    return null;
+  }
+
   const unit = mapUnitToken(match[2]);
-  const totalPrice = match[4] ? parseArgentinePrice(match[4]) : null;
+  const computedTotal = Math.round(quantity * unitPrice * 100) / 100;
+
   return {
+    rawLine: rowText,
     quantity,
     unit,
-    totalPrice,
     unitPrice,
+    totalPrice: extractedTotal ?? computedTotal,
+    hasExplicitTotal: extractedTotal !== null,
+    confidence,
   };
 }
 
@@ -407,30 +527,53 @@ function isSeparatorOrEmpty(text: string): boolean {
   return stripped.length === 0;
 }
 
-function countLetters(text: string): number {
-  const matches = text.match(/[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ]/g);
-  return matches ? matches.length : 0;
+function isHeaderOrFiscalNoise(rawText: string, normalized: string): boolean {
+  return (
+    FISCAL_OR_HEADER_PREFIX_REGEX.test(normalized) ||
+    FISCAL_OR_HEADER_ANYWHERE_REGEX.test(normalized) ||
+    FISCAL_OR_HEADER_ANYWHERE_REGEX.test(rawText)
+  );
 }
 
 function extractMerchant(rows: readonly StitchedReceiptRow[]): string | null {
-  const topRows = rows.slice(0, 10);
+  const topRows = rows.slice(0, 12);
   for (const row of topRows) {
-    const normalized = normalizeProductName(row.text);
+    const raw = row.text.trim();
+    const normalized = normalizeProductName(raw);
     for (const chain of KNOWN_ARGENTINE_CHAINS) {
-      if (chain.pattern.test(normalized)) {
-        return row.text.trim().length <= 42 ? row.text.trim() : chain.label;
+      if (chain.pattern.test(normalized) || chain.pattern.test(raw)) {
+        const hasFiscalId = /\bcuit\b|\b\d{2}-\d{7,8}-\d\b/i.test(raw);
+        if (!hasFiscalId && raw.length <= 28 && !/\binc\s+s\.?a\.?\b/i.test(raw)) {
+          return raw;
+        }
+        return chain.label;
       }
     }
   }
 
-  for (const row of topRows.slice(0, 5)) {
+  const maxFallbackRows = Math.min(5, rows.length);
+  for (let i = 0; i < maxFallbackRows; i += 1) {
+    const row = rows[i];
+    if (!row) {
+      continue;
+    }
     const text = row.text.trim();
     const normalized = normalizeProductName(text);
+    const nextRowText = rows[i + 1]?.text.trim() ?? '';
+    const nextRowIsPricing =
+      nextRowText.length > 0 &&
+      (parseStandaloneQuantityRow(nextRowText, null) !== null ||
+        STANDALONE_PRICE_ONLY_REGEX.test(nextRowText));
+    const looksLikeProductLine =
+      /\b\d+(?:[.,]\d+)?\s*(?:ml|cc|g|gr|kg|l|lt|lts)\b|\blata\b|\bx\s*\d+\b/i.test(text);
+
     if (
+      !nextRowIsPricing &&
+      !looksLikeProductLine &&
       text.length >= 3 &&
-      text.length <= 45 &&
+      text.length <= 40 &&
       countLetters(text) >= 3 &&
-      !FISCAL_OR_HEADER_NOISE_REGEX.test(normalized) &&
+      !isHeaderOrFiscalNoise(text, normalized) &&
       !SUMMARY_OR_PAYMENT_REGEX.test(normalized) &&
       !TRAILING_PRICE_REGEX.test(text) &&
       !/\d{2}[/-]\d{2}[/-]\d{2,4}/.test(text)
@@ -441,30 +584,53 @@ function extractMerchant(rows: readonly StitchedReceiptRow[]): string | null {
   return null;
 }
 
-function extractPurchaseDate(rows: readonly StitchedReceiptRow[]): string | null {
-  for (const row of rows.slice(0, 20)) {
-    const isoMatch = /\b(20\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\b/.exec(row.text);
-    if (isoMatch) {
-      return `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`;
-    }
+function parseDateFromRowText(rowText: string): string | null {
+  const isoMatch = /\b(20\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\b/.exec(rowText);
+  if (isoMatch) {
+    return `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`;
+  }
 
-    const argMatch = /\b(0?[1-9]|[12]\d|3[01])[/-](0?[1-9]|1[0-2])[/-](20\d{2}|\d{2})\b/.exec(
-      row.text,
-    );
-    if (argMatch) {
-      const day = (argMatch[1] ?? '').padStart(2, '0');
-      const month = (argMatch[2] ?? '').padStart(2, '0');
-      const rawYear = argMatch[3] ?? '';
-      const yearNum = rawYear.length === 2 ? 2000 + Number(rawYear) : Number(rawYear);
-      if (yearNum >= 2020 && yearNum <= 2035) {
-        const candidate = `${yearNum}-${month}-${day}`;
-        const parsed = new Date(`${candidate}T00:00:00Z`);
-        if (!Number.isNaN(parsed.getTime())) {
-          return candidate;
-        }
+  const argMatch = /\b(0?[1-9]|[12]\d|3[01])[/-](0?[1-9]|1[0-2])[/-](20\d{2}|\d{2})\b/.exec(
+    rowText,
+  );
+  if (argMatch) {
+    const day = (argMatch[1] ?? '').padStart(2, '0');
+    const month = (argMatch[2] ?? '').padStart(2, '0');
+    const rawYear = argMatch[3] ?? '';
+    const yearNum = rawYear.length === 2 ? 2000 + Number(rawYear) : Number(rawYear);
+    if (yearNum >= 2020 && yearNum <= 2035) {
+      const candidate = `${yearNum}-${month}-${day}`;
+      const parsed = new Date(`${candidate}T00:00:00Z`);
+      if (!Number.isNaN(parsed.getTime())) {
+        return candidate;
       }
     }
   }
+  return null;
+}
+
+function extractPurchaseDate(rows: readonly StitchedReceiptRow[]): string | null {
+  const ignoredDateLine = /inicio|act[ti]v|comerc|vto|venc|cae/i;
+
+  for (const row of rows.slice(0, 25)) {
+    if (/\bfecha\b/i.test(row.text) && !ignoredDateLine.test(row.text)) {
+      const found = parseDateFromRowText(row.text);
+      if (found) {
+        return found;
+      }
+    }
+  }
+
+  for (const row of rows.slice(0, 25)) {
+    if (ignoredDateLine.test(row.text)) {
+      continue;
+    }
+    const found = parseDateFromRowText(row.text);
+    if (found) {
+      return found;
+    }
+  }
+
   return null;
 }
 
@@ -484,8 +650,11 @@ function formatMeasureToken(token: string): string | null {
 
 export function expandArgentineGroceryName(rawDescription: string): string {
   const cleaned = rawDescription
-    .replace(/^\s*\d{4,14}\s+/, '') // strip leading EAN/PLU barcode
-    .replace(/\b(?:x\s*\d+|\d+\s*x)\b/gi, ' ')
+    .replace(/^\s*\d{4,14}\s+/, '')
+    .replace(/\bx\s*(\d+(?:[.,]\d{1,2})?)\s*(kg|g|gr|l|lt|lts|ml|cc)\b/gi, '$1$2')
+    .replace(/\b(\d+(?:[.,]\d{1,2})?)\s+(kg|g|gr|l|lt|lts|ml|cc)\b/gi, '$1$2')
+    .replace(/\b(lata|bot|botella|pet|sachet|pack|env)\s+x\s*\d{1,2}\s*$/i, '$1')
+    .replace(/\b(?:x\s*\d{1,2}|\d{1,2}\s*x)\b/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 
@@ -514,9 +683,10 @@ export function expandArgentineGroceryName(rawDescription: string): string {
       continue;
     }
 
-    const subTokens = trimmed.includes('.') && !/^\d+\.\d+$/.test(trimmed)
-      ? trimmed.split('.').filter((part) => part.length > 0)
-      : [trimmed];
+    const subTokens =
+      trimmed.includes('.') && !/^\d+\.\d+$/.test(trimmed)
+        ? trimmed.split('.').filter((part) => part.length > 0)
+        : [trimmed];
 
     for (const part of subTokens) {
       const partMeasure = formatMeasureToken(part);
@@ -539,7 +709,11 @@ export function expandArgentineGroceryName(rawDescription: string): string {
     }
   }
 
-  const joined = expandedTokens.join(' ').replace(/\s+/g, ' ').trim();
+  const joined = expandedTokens
+    .join(' ')
+    .replace(/\bcoca\s+cola\b/gi, 'Coca Cola')
+    .replace(/\s+/g, ' ')
+    .trim();
   if (!joined) {
     return cleaned;
   }
@@ -582,6 +756,70 @@ function computeParseConfidence(
   return Math.round(heuristic * 100) / 100;
 }
 
+function buildParsedItem(params: {
+  readonly rawLine: string;
+  readonly descriptionPart: string;
+  readonly price: number;
+  readonly quantity: number;
+  readonly unit: MeasurementUnit;
+  readonly appliedExplicitQuantity: boolean;
+  readonly ocrConfidence: number | null;
+}): LocalParsedReceiptItem | null {
+  let workingDescription = params.descriptionPart;
+  let quantity = params.quantity;
+  let unit = params.unit;
+
+  if (!params.appliedExplicitQuantity) {
+    const inlineMult = /\bx\s*(\d{1,2})(?!\s*(?:kg|g|gr|l|lt|lts|ml|cc))\b/i.exec(
+      workingDescription,
+    );
+    const isContainerTruncated = /\b(?:lata|bot|botella|pet|sachet|pack|env)\s+x\s*\d{1,2}\s*$/i.test(
+      workingDescription,
+    );
+    if (inlineMult && !isContainerTruncated) {
+      const parsedMult = Number(inlineMult[1]);
+      if (Number.isFinite(parsedMult) && parsedMult >= 1 && parsedMult <= 24) {
+        quantity = parsedMult;
+        unit = 'unidad';
+      }
+    } else {
+      const inlineKg = /\b(\d+(?:[.,]\d{1,3})?)\s*kg\b/i.exec(workingDescription);
+      if (inlineKg) {
+        const parsedKg = parseArgentineQuantity(inlineKg[1] ?? '');
+        if (parsedKg !== null && parsedKg !== 1) {
+          quantity = parsedKg;
+          unit = 'kg';
+          workingDescription = workingDescription.replace(inlineKg[0], ' ').trim();
+        }
+      }
+    }
+  }
+
+  const name = expandArgentineGroceryName(workingDescription);
+  if (countLetters(name) < 3) {
+    return null;
+  }
+
+  if (!params.appliedExplicitQuantity && unit === 'unidad') {
+    unit = inferDefaultUnitForProduct(name);
+  }
+
+  const location = inferLikelyStorageLocation(name);
+  const isDisposableBag = isDisposableBagName(name);
+  const confidence = computeParseConfidence(name, params.price, params.ocrConfidence);
+
+  return {
+    rawLine: params.rawLine,
+    name,
+    quantity,
+    unit,
+    price: params.price,
+    confidence,
+    location,
+    isSelectedByDefault: !isDisposableBag,
+  };
+}
+
 export function parseArgentineReceiptFromOcr(
   observation: OcrReceiptObservation,
 ): LocalParsedReceipt {
@@ -591,135 +829,145 @@ export function parseArgentineReceiptFromOcr(
 
   const items: LocalParsedReceiptItem[] = [];
   let pendingQuantity: StandaloneQuantityInfo | null = null;
+  let pendingDescription: PendingDescription | null = null;
 
   for (const row of stitched) {
     const rawText = row.text.trim();
     if (!rawText || isSeparatorOrEmpty(rawText)) {
+      pendingDescription = null;
       continue;
     }
 
     const normalized = normalizeProductName(rawText);
 
-    if (items.length > 0 && TOTAL_CUTOFF_REGEX.test(normalized)) {
+    if (items.length > 0 && FOOTER_CUTOFF_REGEX.test(normalized)) {
       break;
     }
 
     if (
-      FISCAL_OR_HEADER_NOISE_REGEX.test(normalized) ||
+      STANDALONE_BARCODE_REGEX.test(rawText) ||
+      SECTION_CATEGORY_HEADERS.has(normalized) ||
+      isHeaderOrFiscalNoise(rawText, normalized) ||
       SUMMARY_OR_PAYMENT_REGEX.test(normalized) ||
       DISCOUNT_OR_PROMO_REGEX.test(normalized) ||
       NEGATIVE_AMOUNT_REGEX.test(rawText)
     ) {
       pendingQuantity = null;
+      pendingDescription = null;
       continue;
     }
 
-    // Skip merchant header row when it has no price
     if (merchant && rawText === merchant && !TRAILING_PRICE_REGEX.test(rawText)) {
+      pendingDescription = null;
       continue;
     }
 
-    const standaloneQty = parseStandaloneQuantityRow(rawText);
+    // 1) Standalone "qty x unitPrice ... [total]" row (supports Ley 27.743 tax percentages)
+    const standaloneQty = parseStandaloneQuantityRow(rawText, row.confidence);
     if (standaloneQty) {
-      const previous = items[items.length - 1];
-      if (
-        previous &&
-        previous.price === null &&
-        previous.quantity === 1 &&
-        previous.unit === 'unidad'
-      ) {
-        const computedPrice =
-          standaloneQty.totalPrice ??
-          (standaloneQty.unitPrice !== null
-            ? Math.round(standaloneQty.quantity * standaloneQty.unitPrice * 100) / 100
-            : null);
-        items[items.length - 1] = {
-          ...previous,
-          rawLine: `${previous.rawLine} | ${rawText}`,
+      if (pendingDescription) {
+        const item = buildParsedItem({
+          rawLine: `${pendingDescription.text} | ${rawText}`,
+          descriptionPart: pendingDescription.text,
+          price: standaloneQty.totalPrice,
           quantity: standaloneQty.quantity,
           unit: standaloneQty.unit,
-          price: computedPrice,
-          confidence: computeParseConfidence(previous.name, computedPrice, row.confidence),
-        };
+          appliedExplicitQuantity: true,
+          ocrConfidence: pendingDescription.confidence ?? standaloneQty.confidence,
+        });
+        if (item) {
+          items.push(item);
+        }
+        pendingDescription = null;
+        pendingQuantity = null;
       } else {
         pendingQuantity = standaloneQty;
       }
       continue;
     }
 
-    // Extract trailing price if present
-    let price: number | null = null;
-    let descriptionPart = rawText;
+    // 2) Standalone price-only row (curved receipt where right-hand price landed on next row)
+    const standalonePriceMatch = STANDALONE_PRICE_ONLY_REGEX.exec(rawText);
+    if (standalonePriceMatch) {
+      const parsedPrice = parseArgentinePrice(standalonePriceMatch[1] ?? '');
+      if (pendingDescription && parsedPrice !== null) {
+        const item = buildParsedItem({
+          rawLine: `${pendingDescription.text}  ${rawText}`,
+          descriptionPart: pendingDescription.text,
+          price: parsedPrice,
+          quantity: pendingQuantity?.quantity ?? 1,
+          unit: pendingQuantity?.unit ?? 'unidad',
+          appliedExplicitQuantity: pendingQuantity !== null,
+          ocrConfidence: pendingDescription.confidence ?? row.confidence,
+        });
+        if (item) {
+          items.push(item);
+        }
+      }
+      pendingDescription = null;
+      pendingQuantity = null;
+      continue;
+    }
+
+    // 3) Product row with inline trailing price
     const priceMatch = TRAILING_PRICE_REGEX.exec(rawText);
     if (priceMatch) {
-      price = parseArgentinePrice(priceMatch[1] ?? '');
-      descriptionPart = rawText.slice(0, priceMatch.index).trim();
-    }
+      const price = parseArgentinePrice(priceMatch[1] ?? '');
+      const descriptionPart = rawText.slice(0, priceMatch.index).trim();
+      pendingDescription = null;
 
-    // Must contain enough alphabetical characters to be a product name
-    if (countLetters(descriptionPart) < 3) {
-      continue;
-    }
-
-    // Avoid treating bare address/header lines without price as products unless followed by post-line weight
-    let quantity = 1;
-    let unit: MeasurementUnit = 'unidad';
-    let appliedPending = false;
-
-    if (pendingQuantity) {
-      quantity = pendingQuantity.quantity;
-      unit = pendingQuantity.unit;
-      if (price === null && pendingQuantity.totalPrice !== null) {
-        price = pendingQuantity.totalPrice;
+      if (price !== null && countLetters(descriptionPart) >= 3) {
+        const item = buildParsedItem({
+          rawLine: pendingQuantity ? `${pendingQuantity.rawLine} | ${rawText}` : rawText,
+          descriptionPart,
+          price,
+          quantity: pendingQuantity?.quantity ?? 1,
+          unit: pendingQuantity?.unit ?? 'unidad',
+          appliedExplicitQuantity: pendingQuantity !== null,
+          ocrConfidence: row.confidence,
+        });
+        if (item) {
+          items.push(item);
+        }
       }
       pendingQuantity = null;
-      appliedPending = true;
-    } else {
-      // Check inline multiplier like "X2", "X 3"
-      const inlineMult = /\bx\s*(\d{1,2})\b/i.exec(descriptionPart);
-      if (inlineMult) {
-        const parsedMult = Number(inlineMult[1]);
-        if (Number.isFinite(parsedMult) && parsedMult >= 1 && parsedMult <= 99) {
-          quantity = parsedMult;
-          unit = 'unidad';
-        }
-      } else {
-        // Check inline weighable kg (e.g. "TOMATE PERITA 1.25KG")
-        const inlineKg = /\b(\d+(?:[.,]\d{1,3})?)\s*kg\b/i.exec(descriptionPart);
-        if (inlineKg) {
-          const parsedKg = parseArgentineQuantity(inlineKg[1] ?? '');
-          if (parsedKg !== null && parsedKg !== 1) {
-            quantity = parsedKg;
-            unit = 'kg';
-            descriptionPart = descriptionPart.replace(inlineKg[0], ' ').trim();
-          }
-        }
-      }
-    }
-
-    const name = expandArgentineGroceryName(descriptionPart);
-    if (countLetters(name) < 3) {
       continue;
     }
 
-    if (!appliedPending && unit === 'unidad' && price !== null) {
-      unit = inferDefaultUnitForProduct(name);
+    // 4) Unpriced text row: either consumes a preceding "qty x unitPrice" row or buffers as candidate
+    if (countLetters(rawText) < 3) {
+      continue;
     }
 
-    const location = inferLikelyStorageLocation(name);
-    const isDisposableBag = isDisposableBagName(name);
-    const confidence = computeParseConfidence(name, price, row.confidence);
+    if (pendingQuantity) {
+      const item = buildParsedItem({
+        rawLine: `${pendingQuantity.rawLine} | ${rawText}`,
+        descriptionPart: rawText,
+        price: pendingQuantity.totalPrice,
+        quantity: pendingQuantity.quantity,
+        unit: pendingQuantity.unit,
+        appliedExplicitQuantity: true,
+        ocrConfidence: row.confidence ?? pendingQuantity.confidence,
+      });
+      if (item) {
+        items.push(item);
+      }
+      pendingQuantity = null;
+      pendingDescription = null;
+      continue;
+    }
 
-    items.push({
-      rawLine: rawText,
-      name,
-      quantity,
-      unit,
-      price,
-      confidence,
-      location,
-      isSelectedByDefault: !isDisposableBag,
-    });
+    if (pendingDescription && items.length > 0 && rawText.length <= 22) {
+      pendingDescription = {
+        text: `${pendingDescription.text} ${rawText}`,
+        confidence: pendingDescription.confidence ?? row.confidence,
+      };
+    } else {
+      pendingDescription = {
+        text: rawText,
+        confidence: row.confidence,
+      };
+    }
   }
 
   return {

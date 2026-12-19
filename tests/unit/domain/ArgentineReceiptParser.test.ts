@@ -171,4 +171,79 @@ describe('ArgentineReceiptParser', () => {
       price: 4200,
     });
   });
+
+  it('should_parse_real_carrefour_inc_sa_factura_b_screenshot_ignoring_headers_ocr_typos_and_tax_footer', () => {
+    // Arrange: exact OCR output observed on Android ML Kit for a real Carrefour (INC SA) receipt
+    const realTicket = [
+      '10:31',
+      'Infobae',
+      '015 SAN HARTIN',
+      'AV.SAN MARTIN 420',
+      'INC SA- CUIT Nro:30-68731043-4',
+      'IBCM 30-68731043-4',
+      'Intcto acttvtdsd comerctal: 11/30/1995',
+      'ORIENTACION AL CONSLMIDOR',
+      'SAN HARTIN',
+      'CELU 11-6655-7030 / 0-s00-666-1518',
+      'IVA RESPONSABLE INSCRIPTO',
+      'FACTURA B (Cod.006)',
+      '-----------------------------------------',
+      'P.V. Nro.:14335          Nro T. 00142012',
+      'Fecha 06/11/24           Hora 16:05:47',
+      'Caja 0012                Cajero/a: ANALIA MAR',
+      '-----------------------------------------',
+      'MINES CESAR',
+      'AV. SAN JUAN 3145 3 C',
+      'DNI: 98765432',
+      'Consumidor final',
+      '-----------------------------------------',
+      'Bebidas',
+      'GASEOSA COLA REGULAR COCA COLA LATA X 35',
+      '1 x 1500,00 (21.00%)-[16.37%]          1500.00',
+      '7790895000232',
+      'CERVEZA DUNKEL MECKLENBURGER X 500 CC',
+      '1 x 1190,00 (21.00%)-[15.30%]          1190.00',
+      '4015042111214',
+      '-----------------------------------------',
+      'SUBTOTAL SIN DESCUENTOS          $ 2690,00',
+      '=========================================',
+      'T O T A L                   $        2690.00',
+      '=========================================',
+      'REGIMEN DE TRANSPARENCIA FISCAL AL CONSUMIDOR',
+      'IVA Contenido                      427.59',
+      'Otros tributos nac. que inciden en el precio',
+      'Imp.Internos importados            141.11',
+      'LOS IMPUESTOS INFORMADOS SON SOLO LOS QUE',
+      'CORRESPONDEN A NIVEL NACIONAL',
+      'Pago EFECTIVO                    $ 2690,00',
+      'Suma de sus pagos                  2690.00',
+      'FACTURA ELECTRONICA',
+      'CAE 74454216986289       Vto: 16/11/24',
+    ].join('\n');
+
+    // Act
+    const parsed = parseArgentineReceiptFromOcr({ fullText: realTicket, lines: [] });
+
+    // Assert
+    expect(parsed.merchant).toBe('Carrefour');
+    expect(parsed.purchaseDate).toBe('2024-11-06');
+    expect(parsed.items).toHaveLength(2);
+
+    expect(parsed.items[0]).toMatchObject({
+      name: 'Gaseosa cola regular Coca Cola lata',
+      quantity: 1,
+      unit: 'unidad',
+      price: 1500,
+      location: 'pantry',
+      isSelectedByDefault: true,
+    });
+    expect(parsed.items[1]).toMatchObject({
+      name: 'Cerveza dunkel Mecklenburger 500ml',
+      quantity: 1,
+      unit: 'unidad',
+      price: 1190,
+      location: 'pantry',
+      isSelectedByDefault: true,
+    });
+  });
 });

@@ -70,10 +70,10 @@ export class OnDeviceMlKitReceiptParserAdapter implements ReceiptParserPort {
       throw new NotFoundError('No encontramos el ticket solicitado.', 'RECEIPT_NOT_FOUND');
     }
 
-    if (receipt.status === 'needs_review' || receipt.status === 'confirmed') {
+    if (receipt.status === 'confirmed') {
       return {
         receiptId,
-        status: receipt.status,
+        status: 'confirmed',
       };
     }
 
