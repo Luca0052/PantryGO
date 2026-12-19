@@ -42,10 +42,29 @@ interface ReceiptReviewLineCardProps {
   readonly onChange: (updated: EditableReceiptLineState) => void;
 }
 
+function formatCompactPrice(amount: number): string {
+  const rounded = Math.round(amount * 100) / 100;
+  return Number.isInteger(rounded) ? rounded.toFixed(0) : rounded.toFixed(2);
+}
+
 export function ReceiptReviewLineCard({
   line,
   onChange,
 }: ReceiptReviewLineCardProps): React.JSX.Element {
+  const parsedQty = Number(line.quantityText.trim().replace(',', '.'));
+  const showUnitPriceBreakdown =
+    line.price !== null &&
+    line.price > 0 &&
+    (line.unit === 'unidad' || line.unit === 'paquete') &&
+    Number.isInteger(parsedQty) &&
+    parsedQty > 1;
+  const priceLabel =
+    line.price === null
+      ? null
+      : showUnitPriceBreakdown
+        ? `$${formatCompactPrice(line.price)} ($${formatCompactPrice(line.price / parsedQty)} c/u)`
+        : `$${formatCompactPrice(line.price)}`;
+
   return (
     <View style={[styles.card, !line.isSelected && styles.cardDeselected]}>
       <View style={styles.topRow}>
@@ -63,7 +82,7 @@ export function ReceiptReviewLineCard({
           </Text>
         </Pressable>
 
-        {line.price !== null ? <Text style={styles.price}>${line.price.toFixed(0)}</Text> : null}
+        {priceLabel !== null ? <Text style={styles.price}>{priceLabel}</Text> : null}
       </View>
 
       {line.needsReview ? (

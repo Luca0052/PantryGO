@@ -160,6 +160,12 @@ const FREEZER_KEYWORDS = [
 
 const FRIDGE_KEYWORDS = [
   'leche',
+  'serenisima',
+  'senisima',
+  'sancor',
+  'ilolay',
+  'tregar',
+  'milkaut',
   'yogur',
   'queso',
   'manteca',
@@ -172,6 +178,8 @@ const FRIDGE_KEYWORDS = [
   'paleta',
   'panceta',
   'fiambre',
+  'fiambreria',
+  'fiamblelia',
   'salchicha',
   'chorizo',
   'morcilla',

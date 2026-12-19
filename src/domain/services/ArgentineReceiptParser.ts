@@ -87,10 +87,10 @@ const FOOTER_CUTOFF_REGEX =
   /^(?:t\s*o\s*t\s*a\s*l(?:\s+a\s+pagar|\s+compra|\s+general|\s+neto)?\b|importe\s+total\b|regimen\s+de\s+transparencia|transparencia\s+fiscal|iva\s+contenido\b|otros\s+tributos\b|imp\.?\s*internos\b|impuestos\s+internos\b|los\s+impuestos\s+informados|pago\s+(?:efectivo|tarjeta|debito|credito|con\b)|suma\s+de\s+sus\s+pagos|forma\s+de\s+pago|medio\s+de\s+pago|factura\s+electronica\b|c\.?a\.?e\.?\s*:?\s*\d|detalle\s+de\s+ofertas|tot\.?\s*ahorr)/i;
 
 const FISCAL_OR_HEADER_PREFIX_REGEX =
-  /^(?:c\.?u\.?i\.?[tl]\.?|ing\.?\s*brut|iibb\b|ibcm\b|iva\b|a\s+consumidor\s+final|consumidor\s+final|responsable\s+inscripto|monotributo\b|orientaci[o0]n\s+al\s+cons|defensa\s+del?\s+cons|in[it]c[it]o\s+(?:de\s+)?act|factura\b|tique\b|ticket\b|original\b|duplicado\b|cod\.?\s*\d|comprobante\b|nro\.?\s*(?:comp|ticket|fact|caja|t\b)|p\.?v\.?\s*(?:nro|\d)|punto\s+de\s+venta|cajero|caja\b|sucursal\b|fecha\b|hora\b|c\.?a\.?e\.?\b|vto\.?\s*cae|afip\b|arca\b|gracias\s+por|conserve\s+su|tel\.?:?|celu\b|celular\b|0-?[8s]00|www\.|http|av\.?\s*[a-z]|avenida\s|calle\s|bvar\.?\s|bv\.?\s|ruta\s|c\.?p\.?\s*\d|caba\b|buenos\s+aires\b|argentina\b|reg\.?\s*nacional|cant\.?\s*(?:\/|\.)?\s*precio|cant\.?\s+desc|descripcion\s*(?:\(|importe)|articulos?\s+vendidos|d\.?n\.?i\.?\b)/i;
+  /^(?:c\.?u\.?i\.?[tl]\.?|ing\.?\s*brut|iibb\b|ibcm\b|iva\b|a\s+consumidor\s+final|consumidor\s+final|responsable\s+inscripto|monotributo\b|orient(?:aci[o0]n|\.?)\s*al\s*cons|defensa\s+del?\s+cons|in[it]c[it]o\s+(?:de\s+)?act|factura\b|tique\b|ticket\b|original\b|duplicado\b|cod\.?\s*\d|comprobante\b|n(?:ro|o)\.?\s*(?:comp|ticket|fact|caja|t\b)|p\.?v\.?\s*(?:nro|\d|:)|punto\s+de\s+venta|cajero|caja\b|sucursal\b|fecha\b|hora\b|c\.?a\.?e\.?\b|vto\.?\s*cae|afip\b|arca\b|gracias\s+por|conserve\s+su|tel\.?:?|celu\b|celular\b|0-?[8s]00|www\.|http|av\.?\s*[a-z]|avenida\s|calle\s|bvar\.?\s|bv\.?\s|ruta\s|c\.?p\.?\s*\d|caba\b|buenos\s+aires\b|argentina\b|reg\.?\s*nacional|cant\.?\s*(?:\/|\.)?\s*precio|cant\.?\s+desc|descripcion\s*(?:\(|importe)|articulos?\s+vendidos|d\.?n\.?i\.?\b)/i;
 
 const FISCAL_OR_HEADER_ANYWHERE_REGEX =
-  /(?:\bc\.?u\.?i\.?[tl]\.?\b|\b(?:20|23|27|30|33)-\d{7,8}-\d\b|\b(?:iibb|ibcm)\b|\bd\.?n\.?i\.?\b|\b(?:celu|celular|whatsapp|tel\.?:)\b|\b0-?[8s]00-\d{3}-\d{4}\b|\b11-\d{4}-\d{4}\b|orientaci[o0]n\s+al\s+cons|defensa\s+del?\s+cons|act[ti]v[ti]d[a-z]*\s+comerc|comerctal\s*:|consumidor\s+final|responsable\s+inscripto|factura\s+[abc]\b|factura\s+electronica|punto\s+de\s+venta|p\.?v\.?\s*nro|cajero\/?a\b|iva\s+contenido|otros\s+tributos|imp\.?\s*internos|transparencia\s+fiscal|suma\s+de\s+sus\s+pagos|\[%bi\]|\(%iva\))/i;
+  /(?:\bc\.?u\.?i\.?[tl]\.?\b|\b(?:20|23|27|30|33)-\d{7,8}-\d\b|\b(?:iibb|ibcm)\b|\bd\.?n\.?i\.?\b|\b(?:celu|celular|whatsapp|tel\.?:)\b|\b0-?[8s]00-\d{3}-\d{4}\b|\b11-\d{4}-\d{4}\b|orient(?:aci[o0]n|\.?)\s*al\s*cons|defensa\s+del?\s+cons|act[ti]v[ti]d[a-z]*\s+comerc|comerctal\s*:|consumidor\s+final|responsable\s+inscripto|factura\s+[abc]\b|factura\s+electronica|punto\s+de\s+venta|p\.?v\.?\s*nro|cajero\/?a\b|iva\s+contenido|otros\s+tributos|imp\.?\s*internos|transparencia\s+fiscal|suma\s+de\s+sus\s+pagos|\[%bi\]|\(%iva\))/i;
 
 const SUMMARY_OR_PAYMENT_REGEX =
   /^(?:sub\s*tot|subtotal|t\s*o\s*t\s*a\s*l\b|tot\.?\s*ahorr|percep|redondeo\b|neto\s+gravado|efectivo\b|tarjeta\b|visa\b|mastercard\b|cabal\b|amex\b|maestro\b|debito\b|credito\b|mercado\s*pag|modo\b|qr\b|vuelt[o0]\b|su\s+vuelt[o0]|cambio\b|suma\s+de\s+sus\s+pagos|cuotas?\b|plan\s+v|lote\b|cupon\b|autoriz|recargo\b|pago\b)/i;
@@ -109,7 +109,7 @@ const PLU_EAN_ONLY_REGEX = /^\s*\d{4,10}(?:\s+\d{2,4})?\s+\d{11,14}\s*$/;
 const SUB_TRAY_SCALE_BARCODE_REGEX = /^\s*\d+(?:[.,]\d{1,3})?\s*[xX*]\s*(?:0\d{5,}|\d{8,14})\b/;
 
 const STANDALONE_QUANTITY_PREFIX_REGEX =
-  /^\s*(\d+(?:[.,]\d{1,3})?)\s*(kgm|kgs?|grs?|g|lts?|l|ml|cc|unid(?:ades)?|und|un|u|paq)?\s*[xX*]\s*\$?\s*(\d{1,3}(?:\.\d{3})+,\s*[0-9oO]{1,2}|\d+[.,]\s*[0-9oO]{1,2}|\d{1,3}(?:\.\d{3})+|\d+)\b(.*)$/i;
+  /^\s*(\d+(?:[.,]\d{1,3})?)\s*(kgm|kgs?|grs?|g|lts?|l|ml|cc|unid(?:ades)?|und|un|u|paq)?\s*(?:[xX*]\s*[@$]?|@)\s*\$?\s*(\d{1,3}(?:\.\d{3})+,\s*[0-9oO]{1,2}|\d+[.,]\s*[0-9oO]{1,2}|\d{1,3}(?:\.\d{3})+|\d+)\b(.*)$/i;
 
 const TRAILING_PRICE_REGEX =
   /(?:\s+|\$)(\$?\s*\d{1,3}(?:\.\d{3})*,\s*[0-9oO]{2}|\$?\s*\d+,\s*[0-9oO]{2}|\$?\s*\d+\.\s*[0-9oO]{2}|\$\s*\d{1,3}(?:\.\d{3})+|\$\s*\d+)(?:\s*(?:\(\d+(?:[.,]\d+)?%?\)|\[\d+(?:[.,]\d+)?%?\]|[A-Z*]))?\s*$/;
@@ -571,11 +571,15 @@ function isSeparatorOrEmpty(text: string): boolean {
   return stripped.length === 0;
 }
 
+const DATE_OR_TIME_HEADER_REGEX =
+  /^\s*(?:\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}-\d{2}-\d{2})\b|\b(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?\b/;
+
 function isHeaderOrFiscalNoise(rawText: string, normalized: string): boolean {
   return (
     FISCAL_OR_HEADER_PREFIX_REGEX.test(normalized) ||
     FISCAL_OR_HEADER_ANYWHERE_REGEX.test(normalized) ||
-    FISCAL_OR_HEADER_ANYWHERE_REGEX.test(rawText)
+    FISCAL_OR_HEADER_ANYWHERE_REGEX.test(rawText) ||
+    (DATE_OR_TIME_HEADER_REGEX.test(rawText) && !TRAILING_PRICE_REGEX.test(rawText))
   );
 }
 
@@ -647,7 +651,7 @@ function parseDateFromRowText(rowText: string): string | null {
     const month = (argMatch[2] ?? '').padStart(2, '0');
     const rawYear = argMatch[3] ?? '';
     const yearNum = rawYear.length === 2 ? 2000 + Number(rawYear) : Number(rawYear);
-    if (yearNum >= 2020 && yearNum <= 2035) {
+    if (yearNum >= 2010 && yearNum <= 2035) {
       const candidate = `${yearNum}-${month}-${day}`;
       const parsed = new Date(`${candidate}T00:00:00Z`);
       if (!Number.isNaN(parsed.getTime())) {
@@ -884,6 +888,59 @@ function buildParsedItem(params: {
   };
 }
 
+export function consolidateIdenticalPricedItems(
+  items: readonly LocalParsedReceiptItem[],
+): readonly LocalParsedReceiptItem[] {
+  const result: LocalParsedReceiptItem[] = [];
+  const indexByKey = new Map<string, number>();
+  const baseRawLineByKey = new Map<string, string>();
+
+  for (const item of items) {
+    if (
+      item.price === null ||
+      !Number.isFinite(item.price) ||
+      item.price <= 0 ||
+      !Number.isFinite(item.quantity) ||
+      item.quantity <= 0
+    ) {
+      result.push(item);
+      continue;
+    }
+
+    const normalizedName = normalizeProductName(item.name);
+    const isDiscreteInteger =
+      (item.unit === 'unidad' || item.unit === 'paquete') && Number.isInteger(item.quantity);
+
+    const key = isDiscreteInteger
+      ? `${normalizedName}|${item.unit}|unit:${Math.round((item.price / item.quantity) * 100)}`
+      : `${normalizedName}|${item.unit}|exact:${Math.round(item.quantity * 1000)}:${Math.round(item.price * 100)}`;
+
+    const existingIdx = indexByKey.get(key);
+    if (existingIdx === undefined) {
+      indexByKey.set(key, result.length);
+      baseRawLineByKey.set(key, item.rawLine);
+      result.push(item);
+      continue;
+    }
+
+    const existing = result[existingIdx]!;
+    const mergedQuantity = Math.round((existing.quantity + item.quantity) * 1000) / 1000;
+    const mergedPrice = Math.round(((existing.price ?? 0) + item.price) * 100) / 100;
+    const mergedConfidence = Math.min(existing.confidence, item.confidence);
+    const baseRawLine = baseRawLineByKey.get(key) ?? existing.rawLine;
+
+    result[existingIdx] = {
+      ...existing,
+      quantity: mergedQuantity,
+      price: mergedPrice,
+      confidence: mergedConfidence,
+      rawLine: `${baseRawLine} (x${mergedQuantity})`,
+    };
+  }
+
+  return result;
+}
+
 export function parseArgentineReceiptFromOcr(
   observation: OcrReceiptObservation,
 ): LocalParsedReceipt {
@@ -922,7 +979,7 @@ export function parseArgentineReceiptFromOcr(
     const standaloneQty = parseStandaloneQuantityRow(rawText, row.confidence);
     if (standaloneQty) {
       lastItemFromPrefixQuantity = false;
-      if (pendingDescription) {
+      if (pendingDescription && standaloneQty.hasExplicitTotal) {
         const item = buildParsedItem({
           rawLine: `${pendingDescription.text} | ${rawText}`,
           descriptionPart: pendingDescription.text,
@@ -938,6 +995,7 @@ export function parseArgentineReceiptFromOcr(
         pendingDescription = null;
         pendingQuantity = null;
       } else {
+        pendingDescription = null;
         pendingQuantity = standaloneQty;
       }
       continue;
@@ -1110,6 +1168,6 @@ export function parseArgentineReceiptFromOcr(
     purchaseDate,
     rawText: stitched.map((row) => row.text).join('\n'),
     stitchedRows: stitched.map((row) => row.text),
-    items,
+    items: consolidateIdenticalPricedItems(items),
   };
 }

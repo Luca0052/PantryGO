@@ -391,4 +391,83 @@ describe('ArgentineReceiptParser', () => {
     expect(parsed.items[6]).toMatchObject({ price: 1131 });
     expect(parsed.items[7]).toMatchObject({ quantity: 2, unit: 'unidad', price: 3890 });
   });
+
+  it('should_merge_items_with_identical_name_and_unit_price_while_keeping_different_prices_separate', () => {
+    // Arrange: Case 1 — exact chino autoservicio receipt with 2X @19.00 + repeated $19 + varied Fiamblelia prices
+    const chinoReceipt = [
+      'CUIT: 20-94021539-1',
+      'TEL. 4227-3794',
+      'IVA RESP. INSCRIPTO',
+      'P.V.: 0001',
+      'No.T.  00131577',
+      '30/03/2017  JUE 11:55',
+      '2X  @19.00',
+      'LA SENISIMA      $38.00',
+      'LA SENISIMA      $19.00',
+      'LA SENISIMA      $19.00',
+      'OKEBON LECHE     $21.00',
+      'FIAMBLELIA       $55.80',
+      'FIAMBLELIA       $48.45',
+      'FIAMBLELIA       $37.18',
+      'FIAMBLELIA       $57.20',
+      '4X  @5.00',
+      'FIAMBLELIA       $20.00',
+      'TOTAL           $315.63',
+      'EFECTIVO        $315.63',
+      'ORIENT.AL CONS.BS.AS.',
+      'CAJERO 1            #01',
+    ].join('\n');
+
+    // Act
+    const parsedChino = parseArgentineReceiptFromOcr({ fullText: chinoReceipt, lines: [] });
+
+    // Assert Case 1: 4x La senisima ($19 c/u -> $76), 1x Okebon leche, and 5 distinct Fiamblelia rows
+    expect(parsedChino.purchaseDate).toBe('2017-03-30');
+    expect(parsedChino.items).toHaveLength(7);
+    expect(parsedChino.items[0]).toMatchObject({
+      name: 'La senisima',
+      quantity: 4,
+      unit: 'unidad',
+      price: 76,
+      location: 'fridge',
+    });
+    expect(parsedChino.items[1]).toMatchObject({
+      name: 'Okebon leche',
+      quantity: 1,
+      price: 21,
+    });
+    const fiamblelias = parsedChino.items.filter((item) => item.name === 'Fiamblelia');
+    expect(fiamblelias).toHaveLength(5);
+    expect(fiamblelias.map((f) => ({ qty: f.quantity, price: f.price }))).toEqual([
+      { qty: 1, price: 55.8 },
+      { qty: 1, price: 48.45 },
+      { qty: 1, price: 37.18 },
+      { qty: 1, price: 57.2 },
+      { qty: 4, price: 20 },
+    ]);
+
+    // Arrange: Case 2 — without 2X prefix, a $38 single item stays separate from two $19 items
+    const mixedPricesReceipt = [
+      'LA SENISIMA      $38.00',
+      'LA SENISIMA      $19.00',
+      'LA SENISIMA      $19.00',
+      'TOTAL            $76.00',
+    ].join('\n');
+
+    // Act
+    const parsedMixed = parseArgentineReceiptFromOcr({ fullText: mixedPricesReceipt, lines: [] });
+
+    // Assert Case 2
+    expect(parsedMixed.items).toHaveLength(2);
+    expect(parsedMixed.items[0]).toMatchObject({
+      name: 'La senisima',
+      quantity: 1,
+      price: 38,
+    });
+    expect(parsedMixed.items[1]).toMatchObject({
+      name: 'La senisima',
+      quantity: 2,
+      price: 38,
+    });
+  });
 });
