@@ -470,4 +470,61 @@ describe('ArgentineReceiptParser', () => {
       price: 38,
     });
   });
+
+  it('should_parse_real_easy_cencosud_receipt_without_dropping_caja_or_shifting_quantities', () => {
+    // Arrange: exact ML Kit OCR text from Easy Palermo (Cencosud) receipt
+    const easyRawText = [
+      '7:47  2.35',
+      'KB/s al86',
+      'Clarin.com  X',
+      'easy)',
+      'Cencosud',
+      'EASY PALERMO',
+      '29/12/2024 15:43:49 NRO.COMP: 08353-00124170',
+      'NRO.T  3106 NR  CAIEDAA;4',
+      'NOn CKET: 144  417961',
+      'COND  CONTADO',
+      'FACTURA B',
+      'ORTGINAL (Cod. 006)',
+      'Consumidor Final',
+      'CAJA PLASTICA PARA ZAPATOS X3 (21,00)  39.600,00',
+      '4x9.900,007 7791231103174',
+      'OFF! FAMILY AEROSOL 165ML (21,00)  12.990,00',
+      '2x6.495,00 7790520009494',
+      'POQ SET 8 COLGADORES MADERA GRADO C. (2s 0',
+      '1x11.995,00 / 2082004201414',
+      'SUBTOTAL SIN DESCUENTOS  64.585,00',
+      'TOTAL  64.585,00',
+      'REGIMEN DE TRANSPARENCIA FISCAL AL CONSUMIDOR',
+      'IVA Contenido  11.208,97',
+    ].join('\n');
+
+    // Act
+    const parsed = parseArgentineReceiptFromOcr({ fullText: easyRawText, lines: [] });
+
+    // Assert
+    expect(parsed.purchaseDate).toBe('2024-12-29');
+    expect(parsed.items).toHaveLength(3);
+    expect(parsed.items[0]).toMatchObject({
+      name: 'Caja plastica para zapatos x3',
+      quantity: 4,
+      unit: 'unidad',
+      price: 39600,
+      location: 'other',
+    });
+    expect(parsed.items[1]).toMatchObject({
+      name: 'Off! family aerosol 165ml',
+      quantity: 2,
+      unit: 'unidad',
+      price: 12990,
+      location: 'other',
+    });
+    expect(parsed.items[2]).toMatchObject({
+      name: 'Poq set 8 colgadores madera grado c',
+      quantity: 1,
+      unit: 'unidad',
+      price: 11995,
+      location: 'other',
+    });
+  });
 });

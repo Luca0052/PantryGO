@@ -258,6 +258,13 @@ const NON_FOOD_OR_OTHER_KEYWORDS = [
   'esponja',
   'limpiador',
   'suavizante',
+  'aerosol',
+  'repelente',
+  'insecticida',
+  'caja plastica',
+  'zapatos',
+  'colgador',
+  'percha',
 ];
 
 export function isDisposableBagName(nameOrRawLine: string | null): boolean {

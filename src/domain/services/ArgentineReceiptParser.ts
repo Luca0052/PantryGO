@@ -55,6 +55,7 @@ interface StandaloneQuantityInfo {
   readonly totalPrice: number;
   readonly unitPrice: number;
   readonly hasExplicitTotal: boolean;
+  readonly hasEmbeddedBarcode: boolean;
   readonly confidence: number | null;
 }
 
@@ -73,6 +74,7 @@ const KNOWN_ARGENTINE_CHAINS: ReadonlyArray<{ readonly pattern: RegExp; readonly
   { pattern: /\bjumbo\b/i, label: 'Jumbo' },
   { pattern: /\bdisco\b/i, label: 'Disco' },
   { pattern: /\bvea\b/i, label: 'Vea' },
+  { pattern: /\beasy\b/i, label: 'Easy' },
   { pattern: /\bcencosud\b/i, label: 'Jumbo / Disco / Vea' },
   { pattern: /\bchango\s*mas\b|\bdorinka\b/i, label: 'Changomás' },
   { pattern: /\bla\s+anonima\b/i, label: 'La Anónima' },
@@ -87,10 +89,10 @@ const FOOTER_CUTOFF_REGEX =
   /^(?:t\s*o\s*t\s*a\s*l(?:\s+a\s+pagar|\s+compra|\s+general|\s+neto)?\b|importe\s+total\b|regimen\s+de\s+transparencia|transparencia\s+fiscal|iva\s+contenido\b|otros\s+tributos\b|imp\.?\s*internos\b|impuestos\s+internos\b|los\s+impuestos\s+informados|pago\s+(?:efectivo|tarjeta|debito|credito|con\b)|suma\s+de\s+sus\s+pagos|forma\s+de\s+pago|medio\s+de\s+pago|factura\s+electronica\b|c\.?a\.?e\.?\s*:?\s*\d|detalle\s+de\s+ofertas|tot\.?\s*ahorr)/i;
 
 const FISCAL_OR_HEADER_PREFIX_REGEX =
-  /^(?:c\.?u\.?i\.?[tl]\.?|ing\.?\s*brut|iibb\b|ibcm\b|iva\b|a\s+consumidor\s+final|consumidor\s+final|responsable\s+inscripto|monotributo\b|orient(?:aci[o0]n|\.?)\s*al\s*cons|defensa\s+del?\s+cons|in[it]c[it]o\s+(?:de\s+)?act|factura\b|tique\b|ticket\b|original\b|duplicado\b|cod\.?\s*\d|comprobante\b|n(?:ro|o)\.?\s*(?:comp|ticket|fact|caja|t\b)|p\.?v\.?\s*(?:nro|\d|:)|punto\s+de\s+venta|cajero|caja\b|sucursal\b|fecha\b|hora\b|c\.?a\.?e\.?\b|vto\.?\s*cae|afip\b|arca\b|gracias\s+por|conserve\s+su|tel\.?:?|celu\b|celular\b|0-?[8s]00|www\.|http|av\.?\s*[a-z]|avenida\s|calle\s|bvar\.?\s|bv\.?\s|ruta\s|c\.?p\.?\s*\d|caba\b|buenos\s+aires\b|argentina\b|reg\.?\s*nacional|cant\.?\s*(?:\/|\.)?\s*precio|cant\.?\s+desc|descripcion\s*(?:\(|importe)|articulos?\s+vendidos|d\.?n\.?i\.?\b)/i;
+  /^(?:c\.?u\.?i\.?[tl]\.?|ing\.?\s*brut|iibb\b|ibcm\b|iva\b|a\s+consumidor\s+final|consumidor\s+final|responsable\s+inscripto|monotributo\b|orient(?:aci[o0]n|\.?)\s*al\s*cons|defensa\s+del?\s+cons|in[it]c[it]o\s+(?:de\s+)?act|factura\b|tique\b|ticket\b|original\b|duplicado\b|cod\.?\s*\d|comprobante\b|n(?:ro|o)\.?\s*(?:comp|ticket|fact|caja|t\b)|p\.?v\.?\s*(?:nro|\d|:)|punto\s+de\s+venta|cajero|caja\s*(?:nro\.?|n°|#|:)\s*\d*|caja\s+\d+\b|sucursal\b|fecha\b|hora\b|c\.?a\.?e\.?\b|vto\.?\s*cae|afip\b|arca\b|gracias\s+por|conserve\s+su|tel\.?:?|celu\b|celular\b|0-?[8s]00|www\.|http|av\.?\s*[a-z]|avenida\s|calle\s|bvar\.?\s|bv\.?\s|ruta\s|c\.?p\.?\s*\d|caba\b|buenos\s+aires\b|argentina\b|reg\.?\s*nacional|cant\.?\s*(?:\/|\.)?\s*precio|cant\.?\s+desc|descripcion\s*(?:\(|importe)|articulos?\s+vendidos|d\.?n\.?i\.?\b)/i;
 
 const FISCAL_OR_HEADER_ANYWHERE_REGEX =
-  /(?:\bc\.?u\.?i\.?[tl]\.?\b|\b(?:20|23|27|30|33)-\d{7,8}-\d\b|\b(?:iibb|ibcm)\b|\bd\.?n\.?i\.?\b|\b(?:celu|celular|whatsapp|tel\.?:)\b|\b0-?[8s]00-\d{3}-\d{4}\b|\b11-\d{4}-\d{4}\b|orient(?:aci[o0]n|\.?)\s*al\s*cons|defensa\s+del?\s+cons|act[ti]v[ti]d[a-z]*\s+comerc|comerctal\s*:|consumidor\s+final|responsable\s+inscripto|factura\s+[abc]\b|factura\s+electronica|punto\s+de\s+venta|p\.?v\.?\s*nro|cajero\/?a\b|iva\s+contenido|otros\s+tributos|imp\.?\s*internos|transparencia\s+fiscal|suma\s+de\s+sus\s+pagos|\[%bi\]|\(%iva\))/i;
+  /(?:\bc\.?u\.?i\.?[tl]\.?\b|\b(?:20|23|27|30|33)-\d{7,8}-\d\b|\b(?:iibb|ibcm)\b|\bd\.?n\.?i\.?\b|\b(?:celu|celular|whatsapp|tel\.?:)\b|\b0-?[8s]00-\d{3}-\d{4}\b|\b11-\d{4}-\d{4}\b|orient(?:aci[o0]n|\.?)\s*al\s*cons|defensa\s+del?\s+cons|act[ti]v[ti]d[a-z]*\s+comerc|comerctal\s*:|consumidor\s+final|responsable\s+inscripto|factura\s+[abc]\b|factura\s+electronica|punto\s+de\s+venta|p\.?v\.?\s*nro|cajero\/?a\b|iva\s+contenido|otros\s+tributos|imp\.?\s*internos|transparencia\s+fiscal|suma\s+de\s+sus\s+pagos|\[%bi\]|\(%iva\)|\b[km]b\/s\b|\bvolte\b|\b(?:clarin|infobae|lanacion)\.com\b)/i;
 
 const SUMMARY_OR_PAYMENT_REGEX =
   /^(?:sub\s*tot|subtotal|t\s*o\s*t\s*a\s*l\b|tot\.?\s*ahorr|percep|redondeo\b|neto\s+gravado|efectivo\b|tarjeta\b|visa\b|mastercard\b|cabal\b|amex\b|maestro\b|debito\b|credito\b|mercado\s*pag|modo\b|qr\b|vuelt[o0]\b|su\s+vuelt[o0]|cambio\b|suma\s+de\s+sus\s+pagos|cuotas?\b|plan\s+v|lote\b|cupon\b|autoriz|recargo\b|pago\b)/i;
@@ -505,7 +507,9 @@ function parseStandaloneQuantityRow(
     return null;
   }
 
-  const match = STANDALONE_QUANTITY_PREFIX_REGEX.exec(rowText);
+  // OCR on Cencosud tickets occasionally reads "/" before an EAN barcode as "7" (e.g. "4x9.900,007 7791231103174")
+  const normalizedRow = rowText.replace(/(,\s*\d{2})7(\s+\d{8,14}\b)/, '$1 /$2');
+  const match = STANDALONE_QUANTITY_PREFIX_REGEX.exec(normalizedRow);
   if (!match) {
     return null;
   }
@@ -538,7 +542,10 @@ function parseStandaloneQuantityRow(
     }
   }
 
+  const hasEmbeddedBarcode = /(?:\/\s*)?\b\d{8,14}\b/.test(restWithoutTotal);
+
   const strippedRest = restWithoutTotal
+    .replace(/(?:\/\s*)?\b\d{8,14}\b/g, ' ')
     .replace(/\([^)]*\)/g, ' ')
     .replace(/\[[^\]]*\]/g, ' ')
     .replace(/\b(?:c\/u|kgm?|grs?|lts?|un|iva)\b/gi, ' ')
@@ -562,6 +569,7 @@ function parseStandaloneQuantityRow(
     unitPrice,
     totalPrice,
     hasExplicitTotal: extractedTotal !== null,
+    hasEmbeddedBarcode,
     confidence,
   };
 }
@@ -705,17 +713,25 @@ function formatMeasureToken(token: string): string | null {
   return null;
 }
 
-export function expandArgentineGroceryName(rawDescription: string): string {
-  const cleaned = rawDescription
+export function expandArgentineGroceryName(
+  rawDescription: string,
+  preservePackMultiplier = false,
+): string {
+  let cleaned = rawDescription
     .replace(/^\s*[=*+]+\s*/, '')
     .replace(/^\s*\d{4,14}\s+/, '')
+    .replace(/\(\s*(?:21|10[.,]5|27|0)(?:[.,]00?)?\s*%?\s*\)/gi, ' ')
+    .replace(/\(\s*[12][017s]\s*[.,]?\s*0\d?\s*$/i, ' ')
     .replace(/\b(?:x\s*kgm?|\/\s*kgm?|por\s+kgm?)\s*$/i, '')
     .replace(/\bx\s*(\d+(?:[.,]\d{1,2})?)\s*(kgm|kem|kg|grm|grh|gm|gr|g|lts|lt|l|ml|cc)\b/gi, '$1$2')
     .replace(/\b(\d+(?:[.,]\d{1,2})?)\s+(kgm|kem|kg|grm|grh|gm|gr|g|lts|lt|l|ml|cc)\b/gi, '$1$2')
-    .replace(/\b(lata|bot|botella|pet|sachet|pack|env)\s+x\s*\d{1,2}\s*$/i, '$1')
-    .replace(/\b(?:x\s*\d{1,2}|\d{1,2}\s*x)\b/gi, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+    .replace(/\b(lata|bot|botella|pet|sachet|pack|env)\s+x\s*\d{1,2}\s*$/i, '$1');
+
+  if (!preservePackMultiplier) {
+    cleaned = cleaned.replace(/\b(?:x\s*\d{1,2}|\d{1,2}\s*x)\b/gi, ' ');
+  }
+
+  cleaned = cleaned.replace(/\s+/g, ' ').trim();
 
   if (!cleaned) {
     return '';
@@ -798,7 +814,7 @@ function computeParseConfidence(
 ): number {
   const letterCount = countLetters(name);
   const hasEmbeddedDigitNoise = /[a-zA-Z]\d+[a-zA-Z]/.test(name);
-  const noisyCharMatches = name.match(/[^a-zA-Z0-9áéíóúÁÉÍÓÚñÑüÜ\s.,/'-]/g);
+  const noisyCharMatches = name.match(/[^a-zA-Z0-9áéíóúÁÉÍÓÚñÑüÜ\s.,/'!-]/g);
   const noiseCount = noisyCharMatches ? noisyCharMatches.length : 0;
 
   let heuristic = 0.86;
@@ -863,7 +879,7 @@ function buildParsedItem(params: {
     }
   }
 
-  const name = expandArgentineGroceryName(workingDescription);
+  const name = expandArgentineGroceryName(workingDescription, params.appliedExplicitQuantity);
   if (countLetters(name) < 3) {
     return null;
   }
@@ -952,12 +968,16 @@ export function parseArgentineReceiptFromOcr(
   let pendingQuantity: StandaloneQuantityInfo | null = null;
   let pendingDescription: PendingDescription | null = null;
   let lastItemFromPrefixQuantity = false;
+  let lastItemRawDescription: string | null = null;
+  let lastItemHadExplicitQuantity = false;
 
   for (const row of stitched) {
     const rawText = row.text.trim();
     if (!rawText || isSeparatorOrEmpty(rawText)) {
       pendingDescription = null;
       lastItemFromPrefixQuantity = false;
+      lastItemRawDescription = null;
+      lastItemHadExplicitQuantity = false;
       continue;
     }
 
@@ -972,6 +992,8 @@ export function parseArgentineReceiptFromOcr(
       pendingDescription = null;
       pendingQuantity = null;
       lastItemFromPrefixQuantity = false;
+      lastItemRawDescription = null;
+      lastItemHadExplicitQuantity = false;
       continue;
     }
 
@@ -979,7 +1001,8 @@ export function parseArgentineReceiptFromOcr(
     const standaloneQty = parseStandaloneQuantityRow(rawText, row.confidence);
     if (standaloneQty) {
       lastItemFromPrefixQuantity = false;
-      if (pendingDescription && standaloneQty.hasExplicitTotal) {
+      if (pendingDescription && (standaloneQty.hasExplicitTotal || standaloneQty.hasEmbeddedBarcode)) {
+        // Case A: Post-line multiplier pairs with buffered unpriced description above (e.g. Cencosud/Easy)
         const item = buildParsedItem({
           rawLine: `${pendingDescription.text} | ${rawText}`,
           descriptionPart: pendingDescription.text,
@@ -991,12 +1014,53 @@ export function parseArgentineReceiptFromOcr(
         });
         if (item) {
           items.push(item);
+          lastItemRawDescription = pendingDescription.text;
+          lastItemHadExplicitQuantity = true;
+        } else {
+          lastItemRawDescription = null;
+          lastItemHadExplicitQuantity = false;
         }
         pendingDescription = null;
         pendingQuantity = null;
-      } else {
+      } else if (
+        pendingDescription === null &&
+        items.length > 0 &&
+        !lastItemHadExplicitQuantity &&
+        lastItemRawDescription !== null
+      ) {
+        // Case B: Cencosud/Easy post-line "qty x unitPrice / EAN" whose right-hand total stitched onto Line 1 above
+        const prev = items[items.length - 1]!;
+        const matchesPrevTotal =
+          prev.price !== null &&
+          Math.abs(prev.price - standaloneQty.totalPrice) <= Math.max(2, prev.price * 0.01);
+
+        if (standaloneQty.hasEmbeddedBarcode || matchesPrevTotal) {
+          const updatedItem = buildParsedItem({
+            rawLine: `${prev.rawLine} | ${rawText}`,
+            descriptionPart: lastItemRawDescription,
+            price: prev.price ?? standaloneQty.totalPrice,
+            quantity: standaloneQty.quantity,
+            unit: standaloneQty.unit,
+            appliedExplicitQuantity: true,
+            ocrConfidence: prev.confidence,
+          });
+          if (updatedItem) {
+            items[items.length - 1] = updatedItem;
+          }
+          lastItemHadExplicitQuantity = true;
+          pendingQuantity = null;
+          continue;
+        }
         pendingDescription = null;
         pendingQuantity = standaloneQty;
+        lastItemRawDescription = null;
+        lastItemHadExplicitQuantity = false;
+      } else {
+        // Case C: Prefix multiplier for the upcoming item (e.g. Carrefour/Coto/Chinese grocery "2X @19.00")
+        pendingDescription = null;
+        pendingQuantity = standaloneQty;
+        lastItemRawDescription = null;
+        lastItemHadExplicitQuantity = false;
       }
       continue;
     }
@@ -1015,7 +1079,15 @@ export function parseArgentineReceiptFromOcr(
         });
         if (item) {
           items.push(item);
+          lastItemRawDescription = pendingDescription.text;
+          lastItemHadExplicitQuantity = pendingQuantity !== null;
+        } else {
+          lastItemRawDescription = null;
+          lastItemHadExplicitQuantity = false;
         }
+      } else {
+        lastItemRawDescription = null;
+        lastItemHadExplicitQuantity = false;
       }
       pendingDescription = null;
       pendingQuantity = null;
@@ -1034,12 +1106,16 @@ export function parseArgentineReceiptFromOcr(
       pendingQuantity = null;
       pendingDescription = null;
       lastItemFromPrefixQuantity = false;
+      lastItemRawDescription = null;
+      lastItemHadExplicitQuantity = false;
       continue;
     }
 
     if (merchant && rawText === merchant && !TRAILING_PRICE_REGEX.test(rawText)) {
       pendingDescription = null;
       lastItemFromPrefixQuantity = false;
+      lastItemRawDescription = null;
+      lastItemHadExplicitQuantity = false;
       continue;
     }
 
@@ -1059,10 +1135,18 @@ export function parseArgentineReceiptFromOcr(
         });
         if (item) {
           items.push(item);
+          lastItemRawDescription = pendingDescription.text;
+          lastItemHadExplicitQuantity = pendingQuantity !== null;
+        } else {
+          lastItemRawDescription = null;
+          lastItemHadExplicitQuantity = false;
         }
       } else if (lastItemFromPrefixQuantity && parsedPrice !== null && items.length > 0) {
         const prev = items[items.length - 1]!;
         items[items.length - 1] = { ...prev, price: parsedPrice };
+      } else {
+        lastItemRawDescription = null;
+        lastItemHadExplicitQuantity = false;
       }
       pendingDescription = null;
       pendingQuantity = null;
@@ -1089,6 +1173,11 @@ export function parseArgentineReceiptFromOcr(
           });
           if (item) {
             items.push(item);
+            lastItemRawDescription = pendingDescription.text;
+            lastItemHadExplicitQuantity = pendingQuantity !== null;
+          } else {
+            lastItemRawDescription = null;
+            lastItemHadExplicitQuantity = false;
           }
         } else if (lastItemFromPrefixQuantity && items.length > 0) {
           const prev = items[items.length - 1]!;
@@ -1097,6 +1186,9 @@ export function parseArgentineReceiptFromOcr(
             price,
             rawLine: `${prev.rawLine} | ${rawText}`,
           };
+        } else {
+          lastItemRawDescription = null;
+          lastItemHadExplicitQuantity = false;
         }
         pendingDescription = null;
         pendingQuantity = null;
@@ -1119,7 +1211,15 @@ export function parseArgentineReceiptFromOcr(
         });
         if (item) {
           items.push(item);
+          lastItemRawDescription = descriptionPart;
+          lastItemHadExplicitQuantity = pendingQuantity !== null;
+        } else {
+          lastItemRawDescription = null;
+          lastItemHadExplicitQuantity = false;
         }
+      } else {
+        lastItemRawDescription = null;
+        lastItemHadExplicitQuantity = false;
       }
       pendingQuantity = null;
       continue;
@@ -1143,6 +1243,11 @@ export function parseArgentineReceiptFromOcr(
       if (item) {
         items.push(item);
         lastItemFromPrefixQuantity = true;
+        lastItemRawDescription = rawText;
+        lastItemHadExplicitQuantity = true;
+      } else {
+        lastItemRawDescription = null;
+        lastItemHadExplicitQuantity = false;
       }
       pendingQuantity = null;
       pendingDescription = null;
