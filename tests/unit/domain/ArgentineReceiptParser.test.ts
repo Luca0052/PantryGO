@@ -246,4 +246,149 @@ describe('ArgentineReceiptParser', () => {
       isSelectedByDefault: true,
     });
   });
+
+  it('should_parse_real_coto_meat_weighables_receipt_and_ignore_sub_tray_scale_barcodes', () => {
+    // Arrange: exact 8-cut Coto butcher receipt with sub-tray 14-digit scale barcodes
+    const cotoMeatTicket = [
+      'Cant./Precio Unit.',
+      'Descripcion (%IVA)[%BI]             IMPORTE',
+      '--------------------------------------------',
+      '0,665 x 11599,90',
+      '=CUADRIL NOVILLITO X KG',
+      '0000042317 02542317006651           7713,93',
+      '0,965 x 2799,90',
+      '=HUESO CON CARNE NOVILLITO X KG',
+      '0000000011 02500011009651           2701,90',
+      '3,720 x 3299,90',
+      '=CHULETA DE JAMON DE CERDO X KG',
+      '0000017414 0000000000000           12275,63',
+      '1.085 x 02517414010856',
+      '1.510 x 02517414015103',
+      '1.125 x 02517414011259',
+      '1,980 x 9199,90',
+      '=PALETA ESTANCIA X KG',
+      '0000047984 0000000000000           18215,81',
+      '0.720 x 02547984007208',
+      '0.735 x 02547984007352',
+      '0.525 x 02547984005259',
+      '0,825 x 8799,90',
+      '=TORTUGUITA NOVILLITO X KG',
+      '0000042294 02542294008259           7259,92',
+      '1,300 x 8699,90',
+      '=ROAST BEEF ESTANCIA X KG',
+      '0000047985 0000000000000           11309,87',
+      '0.735 x 02547985007351',
+      '0.565 x 02547985005654',
+      '0,875 x 10999,90',
+      '=BOLA DE LOMO ESTANCIA X KG',
+      '0000047993 02547993008753           9624,91',
+      '1,945 x 6799,90',
+      '=OSOBUCO DE GARRON NOVILLITO X KG',
+      '0000041463 0000000000000           13225,80',
+      '0.660 x 02541463006607',
+      '0.695 x 02541463006959',
+      '0.590 x 02541463005907',
+    ].join('\n');
+
+    // Act
+    const parsed = parseArgentineReceiptFromOcr({ fullText: cotoMeatTicket, lines: [] });
+
+    // Assert
+    expect(parsed.items).toHaveLength(8);
+    expect(parsed.items[0]).toMatchObject({
+      name: 'Cuadril novillito',
+      quantity: 0.665,
+      unit: 'kg',
+      price: 7713.93,
+      location: 'fridge',
+    });
+    expect(parsed.items[2]).toMatchObject({
+      name: 'Chuleta de jamón de cerdo',
+      quantity: 3.72,
+      unit: 'kg',
+      price: 12275.63,
+      location: 'fridge',
+    });
+    expect(parsed.items[5]).toMatchObject({
+      name: 'Roast beef estancia',
+      quantity: 1.3,
+      unit: 'kg',
+      price: 11309.87,
+      location: 'fridge',
+    });
+    expect(parsed.items[7]).toMatchObject({
+      name: 'Osobuco de garrón novillito',
+      quantity: 1.945,
+      unit: 'kg',
+      price: 13225.8,
+      location: 'fridge',
+    });
+    for (const item of parsed.items) {
+      expect(item.unit).toBe('kg');
+      expect(item.location).toBe('fridge');
+      expect(item.price).toBeLessThan(100_000);
+    }
+  });
+
+  it('should_parse_real_coto_grocery_receipt_with_plu_ean_price_rows_and_ocr_quirks', () => {
+    // Arrange: real ML Kit OCR output from a Coto grocery ticket with OCR quirks & discounts
+    const cotoGroceryTicket = [
+      'SOPA NISSINRAME N CARNE PAQ 85 GM',
+      '0000210922 07891079012215',
+      'MERCADO PAGO 25  3931,20',
+      '6,000 x 950,00  -982,80',
+      'MORIXE',
+      '000059478 07790199604747',
+      'MERCADO PAGO 25%-V MI  5700.00',
+      'SAL FINA CELUSAL CORREDIZAPAQ 500 GRM',
+      '0000011362 07790072001014  1325, O0',
+      '10 *258 MARCAS  [AJ  -331,25',
+      'GALL.CRACKERS CLASICAMAZZEI PAQ 330 GR',
+      '0000547437 07841503001513  1999,99',
+      'MERCADO PAGO 25X-V [M]  -500,00',
+      'POLENTAMORIXE PAQ 500 GRH',
+      '0000484428 07790199603207  789,99',
+      'MERCADO PAGO 25X -V [MJ  -197,50',
+      '=HARINA PAN CASERO PUREZACON LEVADURA PAQ 1 KEM',
+      '0000256 101 07792180004901  1106,00',
+      "KETCHUPD 'FIESTA DOY 220 GRM",
+      '0000568137 07791620187631  1131, 00',
+      'MERCADO PAGO 25% - V [M)  -282,75',
+      '2,000 x 1945,00',
+      'UNION GANADERA',
+      '0000580671 07798260740134  3890,00',
+      '2 *UNION GANA.35X  [AJ  -1370,06',
+      'SUBTOT. SIN DESCUENTOS  221101,69',
+      'DESCUENTOS POR PROMOCIONES  -37973,54',
+      'PERCEPCIONES:',
+      'TOTAL  183128, 15',
+      'MERCADO PAG  183128, 15',
+      'SU VUELT0  0,00',
+      '1 *2X1 LACTEOS  4701,00',
+      '10 *25% MARCAS  4209,50',
+      'TOT.AHORR0  37973,54',
+    ].join('\n');
+
+    // Act
+    const parsed = parseArgentineReceiptFromOcr({ fullText: cotoGroceryTicket, lines: [] });
+
+    // Assert: recovers all 8 products and rejects all discounts, subtotals, and post-TOTAL offer lines
+    expect(parsed.items).toHaveLength(8);
+    expect(parsed.items.map((item) => item.name)).toEqual([
+      'Sopa nissinrame n carne 85g',
+      'Morixe',
+      'Sal fina Celusal corredizapaq 500g',
+      'Galletitas crackers clasicamazzei 330g',
+      'Polentamorixe 500g',
+      'Harina pan casero purezacon levadura 1kg',
+      "Ketchupd 'fiesta 220g",
+      'Union ganadera',
+    ]);
+    expect(parsed.items[1]).toMatchObject({ quantity: 6, unit: 'unidad', price: 5700 });
+    expect(parsed.items[2]).toMatchObject({ price: 1325, unit: 'paquete' });
+    expect(parsed.items[3]).toMatchObject({ price: 1999.99, unit: 'paquete' });
+    expect(parsed.items[5]).toMatchObject({ price: 1106, unit: 'paquete' });
+    expect(parsed.items[6]).toMatchObject({ price: 1131 });
+    expect(parsed.items[7]).toMatchObject({ quantity: 2, unit: 'unidad', price: 3890 });
+  });
 });

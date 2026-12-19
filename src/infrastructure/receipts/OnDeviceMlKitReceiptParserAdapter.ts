@@ -15,6 +15,22 @@ import { mapSupabaseError } from '../supabase/mappers';
 
 const RECEIPT_BUCKET_NAME = 'receipt-images';
 const BASE64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const MAX_DB_PRICE = 99_999_999.99;
+const MAX_DB_QUANTITY = 99_999.999;
+
+function sanitizeDbPrice(value: number | null): number | null {
+  if (value === null || !Number.isFinite(value) || value < 0 || value > MAX_DB_PRICE) {
+    return null;
+  }
+  return Math.round(value * 100) / 100;
+}
+
+function sanitizeDbQuantity(value: number | null): number {
+  if (value === null || !Number.isFinite(value) || value < 0 || value > MAX_DB_QUANTITY) {
+    return 1;
+  }
+  return Math.round(value * 1000) / 1000;
+}
 
 export function arrayBufferToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
@@ -102,21 +118,29 @@ export class OnDeviceMlKitReceiptParserAdapter implements ReceiptParserPort {
       throw mapSupabaseError(deleteError, 'mlkitDeletePreviousReceiptItems');
     }
 
-    const rows = parsed.items.map((item) => ({
-      receipt_id: receiptId,
-      raw_line: item.rawLine,
-      detected_name: item.name,
-      quantity: item.quantity,
-      unit: item.unit,
-      price: item.price,
-      confidence: item.confidence,
-      needs_review: doesReceiptItemNeedReview(item.name, item.quantity, item.confidence),
-      is_selected: item.isSelectedByDefault,
-      confirmed_name: item.name,
-      confirmed_quantity: item.quantity,
-      confirmed_unit: item.unit,
-      confirmed_location: item.location,
-    }));
+    const rows = parsed.items.map((item) => {
+      const safeQuantity = sanitizeDbQuantity(item.quantity);
+      const safePrice = sanitizeDbPrice(item.price);
+      const safeConfidence =
+        Number.isFinite(item.confidence) && item.confidence >= 0 && item.confidence <= 1
+          ? Math.round(item.confidence * 1000) / 1000
+          : null;
+      return {
+        receipt_id: receiptId,
+        raw_line: item.rawLine,
+        detected_name: item.name,
+        quantity: safeQuantity,
+        unit: item.unit,
+        price: safePrice,
+        confidence: safeConfidence,
+        needs_review: doesReceiptItemNeedReview(item.name, safeQuantity, safeConfidence),
+        is_selected: item.isSelectedByDefault,
+        confirmed_name: item.name,
+        confirmed_quantity: safeQuantity,
+        confirmed_unit: item.unit,
+        confirmed_location: item.location,
+      };
+    });
 
     const { error: insertError } = await this.supabase.from('receipt_items').insert(rows);
     if (insertError) {

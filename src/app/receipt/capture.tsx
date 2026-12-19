@@ -8,7 +8,6 @@ import { useAppContext } from '../../presentation/context/AppContext';
 import { presentErrorMessage } from '../../presentation/errors/presentError';
 import { useBlockHardwareBack } from '../../presentation/hooks/useBlockHardwareBack';
 import { useResponsiveLayout } from '../../presentation/hooks/useResponsiveLayout';
-import { esAR } from '../../presentation/i18n/esAR';
 import { colors, radii, spacing, typography } from '../../presentation/theme/tokens';
 import { parsePresentationInput, receiptCaptureSchema } from '../../presentation/validation/inputSchemas';
 
@@ -142,7 +141,6 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
         },
       ]}
     >
-      <Text style={styles.title}>{esAR.receipts.captureTitle}</Text>
       <Text style={styles.subtitle}>
         Sacá una foto clara del ticket. Se lee directo en tu celular y vas a poder revisar toda la
         lista antes de sumarla a Mi cocina.
@@ -201,14 +199,8 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     width: '100%',
     alignSelf: 'center',
-    paddingTop: spacing.lg,
+    paddingTop: spacing.md,
     gap: spacing.md,
-  },
-  title: {
-    fontSize: typography.title,
-    lineHeight: 30,
-    fontWeight: '700',
-    color: colors.textPrimary,
   },
   subtitle: {
     fontSize: typography.caption,

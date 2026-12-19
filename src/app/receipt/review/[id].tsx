@@ -162,7 +162,6 @@ export default function ReceiptReviewScreen(): React.JSX.Element {
         },
       ]}
     >
-      <Text style={styles.title}>{esAR.receipts.reviewTitle}</Text>
       {receipt?.merchant ? (
         <Text style={styles.meta}>
           Comercio: {receipt.merchant}
@@ -242,7 +241,7 @@ const styles = StyleSheet.create({
   content: {
     width: '100%',
     alignSelf: 'center',
-    paddingTop: spacing.lg,
+    paddingTop: spacing.md,
     gap: spacing.sm,
   },
   center: {
@@ -250,11 +249,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.background,
-  },
-  title: {
-    fontSize: typography.title,
-    fontWeight: '700',
-    color: colors.textPrimary,
   },
   meta: {
     fontSize: typography.caption,
