@@ -2,6 +2,10 @@ import { SupabaseClient } from '@supabase/supabase-js';
 import { doesReceiptItemNeedReview } from '../../domain/entities/Receipt';
 import { ExternalServiceError, NotFoundError } from '../../domain/errors/AppError';
 import {
+  ProductBarcodeCatalogEntry,
+  ProductBarcodeCatalogPort,
+} from '../../domain/ports/ProductBarcodeCatalogPort';
+import {
   ProcessReceiptResult,
   ProcessUploadedReceiptOptions,
   ReceiptParserPort,
@@ -63,6 +67,7 @@ export class OnDeviceMlKitReceiptParserAdapter implements ReceiptParserPort {
   constructor(
     private readonly supabase: SupabaseClient,
     private readonly ocrEngine: MlKitOcrEnginePort = new NativeMlKitOcrEngine(),
+    private readonly barcodeCatalog?: ProductBarcodeCatalogPort,
   ) {}
 
   async processUploadedReceipt(
@@ -118,27 +123,55 @@ export class OnDeviceMlKitReceiptParserAdapter implements ReceiptParserPort {
       throw mapSupabaseError(deleteError, 'mlkitDeletePreviousReceiptItems');
     }
 
+    let catalogByBarcode: ReadonlyMap<string, ProductBarcodeCatalogEntry> = new Map();
+    const detectedBarcodes = parsed.items
+      .map((item) => item.barcode)
+      .filter((code): code is string => typeof code === 'string' && code.length > 0);
+
+    if (this.barcodeCatalog && detectedBarcodes.length > 0) {
+      try {
+        catalogByBarcode = await this.barcodeCatalog.resolveBarcodes(
+          householdId,
+          detectedBarcodes,
+        );
+      } catch {
+        catalogByBarcode = new Map();
+      }
+    }
+
     const rows = parsed.items.map((item) => {
+      const catalogMatch = item.barcode ? (catalogByBarcode.get(item.barcode) ?? null) : null;
+      const resolvedName = catalogMatch ? catalogMatch.name : item.name;
+      const resolvedLocation = catalogMatch ? catalogMatch.location : item.location;
+      const resolvedUnit =
+        catalogMatch?.source === 'household' && catalogMatch.unit !== null && item.unit === 'unidad'
+          ? catalogMatch.unit
+          : item.unit;
+      const boostedConfidence = catalogMatch
+        ? Math.max(item.confidence, catalogMatch.source === 'household' ? 0.97 : 0.92)
+        : item.confidence;
+
       const safeQuantity = sanitizeDbQuantity(item.quantity);
       const safePrice = sanitizeDbPrice(item.price);
       const safeConfidence =
-        Number.isFinite(item.confidence) && item.confidence >= 0 && item.confidence <= 1
-          ? Math.round(item.confidence * 1000) / 1000
+        Number.isFinite(boostedConfidence) && boostedConfidence >= 0 && boostedConfidence <= 1
+          ? Math.round(boostedConfidence * 1000) / 1000
           : null;
       return {
         receipt_id: receiptId,
         raw_line: item.rawLine,
-        detected_name: item.name,
+        detected_name: resolvedName,
+        barcode: item.barcode ?? null,
         quantity: safeQuantity,
-        unit: item.unit,
+        unit: resolvedUnit,
         price: safePrice,
         confidence: safeConfidence,
-        needs_review: doesReceiptItemNeedReview(item.name, safeQuantity, safeConfidence),
+        needs_review: doesReceiptItemNeedReview(resolvedName, safeQuantity, safeConfidence),
         is_selected: item.isSelectedByDefault,
-        confirmed_name: item.name,
+        confirmed_name: resolvedName,
         confirmed_quantity: safeQuantity,
-        confirmed_unit: item.unit,
-        confirmed_location: item.location,
+        confirmed_unit: resolvedUnit,
+        confirmed_location: resolvedLocation,
       };
     });
 

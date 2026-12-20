@@ -32,6 +32,7 @@ import {
   NotificationSchedulerPort,
   ReminderPreferencesRepository,
 } from '../../domain/ports/NotificationPort';
+import { ProductBarcodeCatalogPort } from '../../domain/ports/ProductBarcodeCatalogPort';
 import { ReceiptParserPort } from '../../domain/ports/ReceiptParserPort';
 import { ReceiptRepository } from '../../domain/ports/ReceiptRepository';
 import { ReceiptStoragePort } from '../../domain/ports/ReceiptStoragePort';
@@ -46,6 +47,7 @@ import {
   DemoHouseholdRepository,
   DemoInventoryRepository,
   DemoNotificationSchedulerAdapter,
+  DemoProductBarcodeCatalogAdapter,
   DemoReceiptParserAdapter,
   DemoReceiptRepository,
   DemoReceiptStorageAdapter,
@@ -57,8 +59,10 @@ import { LocalActiveHouseholdPreferenceAdapter } from '../households/LocalActive
 import { StructuredLogger } from '../logging/StructuredLogger';
 import { ExpoNotificationSchedulerAdapter } from '../notifications/ExpoNotificationSchedulerAdapter';
 import { LocalReminderPreferencesRepository } from '../notifications/LocalReminderPreferencesRepository';
+import { NativeMlKitOcrEngine } from '../ocr/NativeMlKitOcrEngine';
 import { OnDeviceMlKitReceiptParserAdapter } from '../receipts/OnDeviceMlKitReceiptParserAdapter';
 import { StubReceiptParserAdapter } from '../receipts/StubReceiptParserAdapter';
+import { SupabaseProductBarcodeCatalogAdapter } from '../receipts/SupabaseProductBarcodeCatalogAdapter';
 import { buildAuthRedirectUrls } from '../supabase/redirectUrls';
 import { SupabaseAccountDataAdapter } from '../supabase/SupabaseAccountDataAdapter';
 import { SupabaseAuthAdapter } from '../supabase/SupabaseAuthAdapter';
@@ -107,6 +111,7 @@ interface PortDependencies {
   readonly receiptRepository: ReceiptRepository;
   readonly receiptStoragePort: ReceiptStoragePort;
   readonly receiptParserPort: ReceiptParserPort;
+  readonly productBarcodeCatalogPort: ProductBarcodeCatalogPort;
   readonly accountDataPort: AccountDataPort;
   readonly reminderPreferencesRepository: ReminderPreferencesRepository;
   readonly notificationSchedulerPort: NotificationSchedulerPort;
@@ -219,6 +224,7 @@ function wireUseCases(deps: PortDependencies): AppContainer {
       deps.logger,
       onInventoryChanged,
       deps.shoppingRepository,
+      deps.productBarcodeCatalogPort,
     ),
     discardOrDeleteReceipt: new DiscardOrDeleteReceiptUseCase(
       deps.receiptRepository,
@@ -251,6 +257,7 @@ export function createDemoAppContainer(
     receiptRepository: new DemoReceiptRepository(store),
     receiptStoragePort: new DemoReceiptStorageAdapter(),
     receiptParserPort: new DemoReceiptParserAdapter(store),
+    productBarcodeCatalogPort: new DemoProductBarcodeCatalogAdapter(store),
     accountDataPort: new DemoAccountDataAdapter(store),
     reminderPreferencesRepository: new DemoReminderPreferencesRepository(store),
     notificationSchedulerPort: new DemoNotificationSchedulerAdapter(store),
@@ -268,6 +275,7 @@ export function createAppContainer(env: AppEnvConfig = parseClientEnv()): AppCon
 
   const receiptRepository = new SupabaseReceiptRepository(supabase);
   const receiptStoragePort = new SupabaseReceiptStorageAdapter(supabase);
+  const productBarcodeCatalogPort = new SupabaseProductBarcodeCatalogAdapter(supabase);
 
   return wireUseCases({
     env,
@@ -283,7 +291,12 @@ export function createAppContainer(env: AppEnvConfig = parseClientEnv()): AppCon
     receiptParserPort:
       env.ocrProviderMode === 'stub'
         ? new StubReceiptParserAdapter(supabase)
-        : new OnDeviceMlKitReceiptParserAdapter(supabase),
+        : new OnDeviceMlKitReceiptParserAdapter(
+            supabase,
+            new NativeMlKitOcrEngine(),
+            productBarcodeCatalogPort,
+          ),
+    productBarcodeCatalogPort,
     accountDataPort: new SupabaseAccountDataAdapter(
       supabase,
       receiptRepository,

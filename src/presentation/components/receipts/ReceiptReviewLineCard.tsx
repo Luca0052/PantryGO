@@ -13,6 +13,7 @@ import { colors, radii, spacing, typography } from '../../theme/tokens';
 export interface EditableReceiptLineState {
   readonly receiptItemId: string;
   readonly rawLine: string;
+  readonly barcode?: string | null;
   readonly needsReview: boolean;
   readonly price: number | null;
   readonly isSelected: boolean;
@@ -27,6 +28,7 @@ export function toEditableReceiptLine(item: ReceiptItem): EditableReceiptLineSta
   return {
     receiptItemId: item.id,
     rawLine: item.rawLine,
+    barcode: item.barcode ?? null,
     needsReview: item.needsReview,
     price: item.price,
     isSelected: item.isSelected,
@@ -84,6 +86,12 @@ export function ReceiptReviewLineCard({
 
         {priceLabel !== null ? <Text style={styles.price}>{priceLabel}</Text> : null}
       </View>
+
+      {line.barcode ? (
+        <View style={styles.barcodeRow}>
+          <Text style={styles.barcodeTag}>EAN {line.barcode}</Text>
+        </View>
+      ) : null}
 
       {line.needsReview ? (
         <View style={styles.warningPill}>
@@ -197,6 +205,19 @@ const styles = StyleSheet.create({
     fontSize: typography.caption,
     fontWeight: '700',
     color: colors.textPrimary,
+  },
+  barcodeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  barcodeTag: {
+    fontSize: typography.small,
+    fontWeight: '600',
+    color: colors.primary,
+    backgroundColor: colors.primarySoft,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 2,
+    borderRadius: radii.pill,
   },
   warningPill: {
     backgroundColor: colors.warningSoft,

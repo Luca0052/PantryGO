@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
 import { Button } from '../../presentation/components/ui/Button';
@@ -32,6 +32,7 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
   const layout = useResponsiveLayout();
 
   const [asset, setAsset] = useState<SelectedImageAsset | null>(null);
+  const [cropBeforeScan, setCropBeforeScan] = useState(true);
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -65,7 +66,8 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
     }
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
-      quality: 0.75,
+      allowsEditing: cropBeforeScan,
+      quality: 0.92,
       exif: false,
       base64: true,
     });
@@ -80,7 +82,8 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
     }
     const result = await ImagePicker.launchCameraAsync({
       mediaTypes: ['images'],
-      quality: 0.75,
+      allowsEditing: cropBeforeScan,
+      quality: 0.92,
       exif: false,
       base64: true,
     });
@@ -152,6 +155,23 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
         </Text>
       </View>
 
+      <Pressable
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: cropBeforeScan }}
+        onPress={() => setCropBeforeScan((prev) => !prev)}
+        style={styles.cropToggleCard}
+      >
+        <View style={[styles.cropCheckbox, cropBeforeScan && styles.cropCheckboxChecked]}>
+          {cropBeforeScan ? <Text style={styles.cropCheckmark}>✓</Text> : null}
+        </View>
+        <View style={styles.cropToggleCopy}>
+          <Text style={styles.cropToggleTitle}>Recortar bordes antes de leer (recomendado)</Text>
+          <Text style={styles.cropToggleSubtitle}>
+            Quitá encabezados de pantalla, dedos o fondo para que la lectura sea más exacta.
+          </Text>
+        </View>
+      </Pressable>
+
       <ErrorBanner message={errorMessage} />
 
       <View style={styles.buttonRow}>
@@ -218,6 +238,49 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     color: colors.primary,
     fontWeight: '600',
+  },
+  cropToggleCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.md,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+  },
+  cropCheckbox: {
+    width: 22,
+    height: 22,
+    marginTop: 2,
+    borderRadius: 6,
+    borderWidth: 2,
+    borderColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cropCheckboxChecked: {
+    backgroundColor: colors.primary,
+  },
+  cropCheckmark: {
+    color: colors.onPrimary,
+    fontWeight: '700',
+    fontSize: 13,
+  },
+  cropToggleCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  cropToggleTitle: {
+    fontSize: typography.small,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  cropToggleSubtitle: {
+    fontSize: typography.small,
+    lineHeight: 18,
+    color: colors.textSecondary,
   },
   buttonRow: {
     flexDirection: 'row',

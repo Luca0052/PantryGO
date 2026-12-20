@@ -507,6 +507,7 @@ describe('ArgentineReceiptParser', () => {
     expect(parsed.items).toHaveLength(3);
     expect(parsed.items[0]).toMatchObject({
       name: 'Caja plastica para zapatos x3',
+      barcode: '7791231103174',
       quantity: 4,
       unit: 'unidad',
       price: 39600,
@@ -514,6 +515,7 @@ describe('ArgentineReceiptParser', () => {
     });
     expect(parsed.items[1]).toMatchObject({
       name: 'Off! family aerosol 165ml',
+      barcode: '7790520009494',
       quantity: 2,
       unit: 'unidad',
       price: 12990,
@@ -521,10 +523,108 @@ describe('ArgentineReceiptParser', () => {
     });
     expect(parsed.items[2]).toMatchObject({
       name: 'Poq set 8 colgadores madera grado c',
+      barcode: '2082004201414',
       quantity: 1,
       unit: 'unidad',
       price: 11995,
       location: 'other',
     });
+  });
+
+  it('should_deskew_tilted_2d_bounding_boxes_and_filter_edge_screenshot_chrome', () => {
+    // Arrange: 4.5-degree tilted receipt (slope = +0.08 -> right prices shifted +36px > normal 16px tolerance)
+    // plus Android status bar at top edge and share bar at bottom edge
+    const lines = [
+      { text: '7:47', left: 10, top: 2, right: 60, bottom: 20, hasBox: true, confidence: 0.99 },
+      { text: '3.41 MB/s', left: 320, top: 2, right: 410, bottom: 20, hasBox: true, confidence: 0.99 },
+      { text: 'CARREFOUR', left: 30, top: 80, right: 200, bottom: 104, hasBox: true, confidence: 0.95 },
+      { text: 'LECHE ENTERA 1L', left: 20, top: 150, right: 220, bottom: 174, hasBox: true, confidence: 0.94 },
+      { text: '1.550,00', left: 480, top: 186, right: 580, bottom: 210, hasBox: true, confidence: 0.94 },
+      { text: 'ARROZ LARGO 1KG', left: 20, top: 240, right: 220, bottom: 264, hasBox: true, confidence: 0.94 },
+      { text: '2.100,00', left: 480, top: 276, right: 580, bottom: 300, hasBox: true, confidence: 0.94 },
+      { text: 'TOTAL', left: 20, top: 340, right: 120, bottom: 364, hasBox: true, confidence: 0.96 },
+      { text: '3.650,00', left: 480, top: 378, right: 580, bottom: 402, hasBox: true, confidence: 0.96 },
+      { text: 'Compartir', left: 60, top: 670, right: 180, bottom: 694, hasBox: true, confidence: 0.95 },
+      { text: 'Guardar', left: 380, top: 670, right: 480, bottom: 694, hasBox: true, confidence: 0.95 },
+    ];
+
+    // Act
+    const parsed = parseArgentineReceiptFromOcr({ fullText: '', lines });
+
+    // Assert
+    expect(parsed.merchant).toBe('CARREFOUR');
+    expect(parsed.items).toHaveLength(2);
+    expect(parsed.items[0]).toMatchObject({
+      name: 'Leche entera 1L',
+      price: 1550,
+    });
+    expect(parsed.items[1]).toMatchObject({
+      name: 'Arroz largo 1kg',
+      price: 2100,
+    });
+  });
+
+  it('should_cross_validate_arithmetic_repair_missing_comma_and_reconcile_against_total', () => {
+    // Arrange Case 1: missing comma on curved right margin (3,720 x 3299,90 = 12275,63 vs OCR "1227563,00")
+    const missingCommaTicket = [
+      'COTO',
+      '3,720 x 3299,90',
+      '=CHULETA DE JAMON DE CERDO X KG',
+      '0000017414 02517414010856  1227563,00',
+    ].join('\n');
+
+    const parsedMissingComma = parseArgentineReceiptFromOcr({
+      fullText: missingCommaTicket,
+      lines: [],
+    });
+
+    expect(parsedMissingComma.items).toHaveLength(1);
+    expect(parsedMissingComma.items[0]).toMatchObject({
+      quantity: 3.72,
+      unit: 'kg',
+      price: 12275.63,
+      barcode: null, // Coto variable-weight 025... barcode rejected
+    });
+
+    // Arrange Case 2: corrupted right-column total ("2.990,00" missing leading "1") reconciled via TOTAL
+    const corruptedTotalTicket = [
+      'EASY PALERMO',
+      'CAJA PLASTICA PARA ZAPATOS X3 (21,00)  39.600,00',
+      '4x9.900,00 / 7791231103174',
+      'OFF! FAMILY AEROSOL 165ML (21,00)  2.990,00',
+      '2x6.495,00 / 7790520009494',
+      'POQ SET 8 COLGADORES MADERA GRADO C. (21,00)  11.995,00',
+      '1x11.995,00 / 2082004201414',
+      'TOTAL  64.585,00',
+    ].join('\n');
+
+    const parsedReconciled = parseArgentineReceiptFromOcr({
+      fullText: corruptedTotalTicket,
+      lines: [],
+    });
+
+    expect(parsedReconciled.items).toHaveLength(3);
+    expect(parsedReconciled.items[1]).toMatchObject({
+      name: 'Off! family aerosol 165ml',
+      quantity: 2,
+      price: 12990,
+      barcode: '7790520009494',
+    });
+    expect(parsedReconciled.items[1]!.confidence).toBeGreaterThanOrEqual(0.8);
+
+    // Arrange Case 3: unresolvable arithmetic mismatch without TOTAL lowers confidence for review
+    const inconsistentTicket = [
+      'SUPERMERCADO PRUEBA',
+      '2 x 500,00',
+      'GALLETITAS SURTIDAS  2.500,00',
+    ].join('\n');
+
+    const parsedInconsistent = parseArgentineReceiptFromOcr({
+      fullText: inconsistentTicket,
+      lines: [],
+    });
+
+    expect(parsedInconsistent.items).toHaveLength(1);
+    expect(parsedInconsistent.items[0]!.confidence).toBeLessThanOrEqual(0.65);
   });
 });

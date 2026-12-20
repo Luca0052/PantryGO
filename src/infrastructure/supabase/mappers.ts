@@ -127,6 +127,7 @@ export interface ReceiptItemRow {
   readonly receipt_id: string;
   readonly raw_line: string;
   readonly detected_name: string | null;
+  readonly barcode?: string | null;
   readonly quantity: number | null;
   readonly unit: MeasurementUnit | null;
   readonly price: number | null;
@@ -231,6 +232,7 @@ export function mapReceiptItemRow(row: ReceiptItemRow): ReceiptItem {
     receiptId: row.receipt_id,
     rawLine: row.raw_line,
     detectedName: row.detected_name,
+    barcode: row.barcode ?? null,
     quantity: row.quantity !== null ? Number(row.quantity) : null,
     unit: row.unit,
     price: row.price !== null ? Number(row.price) : null,

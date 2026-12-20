@@ -1,6 +1,7 @@
 import { normalizeProductName } from '../constants/commonProducts';
 import { MeasurementUnit, StorageLocation } from '../constants/pantryConstants';
 import { inferLikelyStorageLocation, isDisposableBagName } from '../entities/Receipt';
+import { normalizeReceiptBarcode } from './BarcodeValidator';
 
 export interface OcrDetectedLine {
   readonly text: string;
@@ -27,6 +28,7 @@ export interface StitchedReceiptRow {
 export interface LocalParsedReceiptItem {
   readonly rawLine: string;
   readonly name: string;
+  readonly barcode?: string | null;
   readonly quantity: number;
   readonly unit: MeasurementUnit;
   readonly price: number | null;
@@ -56,7 +58,13 @@ interface StandaloneQuantityInfo {
   readonly unitPrice: number;
   readonly hasExplicitTotal: boolean;
   readonly hasEmbeddedBarcode: boolean;
+  readonly rawBarcodeToken: string | null;
   readonly confidence: number | null;
+}
+
+interface TrackedParsedItem {
+  item: LocalParsedReceiptItem;
+  unitPrice: number | null;
 }
 
 interface PendingDescription {
@@ -348,11 +356,133 @@ function horizontalGap(a: OcrDetectedLine, b: OcrDetectedLine): number {
   return Math.max(0, a.left - b.right, b.left - a.right);
 }
 
+const TOP_SCREENSHOT_CHROME_REGEX =
+  /^(?:\d{1,2}:\d{2}\b.*|\d+(?:[.,]\d+)?\s*[km]b\/s\b.*)$|\b(?:volte|vowifi|[km]b\/s)\b|\b(?:clarin|infobae|lanacion)\.com\b/i;
+
+const BOTTOM_SCREENSHOT_CHROME_REGEX = /^(?:[<>‹›]?\s*compartir|guardar)\b/i;
+
+function computeMedian(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)] ?? 0;
+}
+
+function filterEdgeScreenshotChromeBoxes(
+  boxedLines: readonly OcrDetectedLine[],
+): readonly OcrDetectedLine[] {
+  if (boxedLines.length < 6) {
+    return boxedLines;
+  }
+
+  let minY = Number.POSITIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
+  for (const line of boxedLines) {
+    if (line.top < minY) minY = line.top;
+    if (line.bottom > maxY) maxY = line.bottom;
+  }
+  const spanY = maxY - minY;
+  if (spanY < 200) {
+    return boxedLines;
+  }
+
+  const topCutoff = minY + spanY * 0.05;
+  const bottomCutoff = maxY - spanY * 0.07;
+
+  const filtered = boxedLines.filter((line) => {
+    const trimmed = line.text.trim();
+    if (line.bottom <= topCutoff && TOP_SCREENSHOT_CHROME_REGEX.test(trimmed)) {
+      return false;
+    }
+    if (line.top >= bottomCutoff && BOTTOM_SCREENSHOT_CHROME_REGEX.test(trimmed)) {
+      return false;
+    }
+    return true;
+  });
+
+  return filtered.length >= 2 ? filtered : boxedLines;
+}
+
+function estimateReceiptTiltSlope(
+  boxedLines: readonly OcrDetectedLine[],
+  medianHeight: number,
+): { readonly slope: number; readonly minX: number } {
+  let minX = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  for (const line of boxedLines) {
+    if (line.left < minX) minX = line.left;
+    if (line.right > maxX) maxX = line.right;
+  }
+
+  const spanX = maxX - minX;
+  if (!Number.isFinite(spanX) || spanX < 120) {
+    return { slope: 0, minX: Number.isFinite(minX) ? minX : 0 };
+  }
+
+  const leftCandidates = boxedLines.filter(
+    (seg) => seg.left <= minX + spanX * 0.35 && countLetters(seg.text) >= 3,
+  );
+  const rightPriceCandidates = boxedLines.filter(
+    (seg) =>
+      seg.left >= minX + spanX * 0.55 && STANDALONE_PRICE_ONLY_REGEX.test(seg.text.trim()),
+  );
+
+  const slopes: number[] = [];
+  for (const rightSeg of rightPriceCandidates) {
+    const cyR = (rightSeg.top + rightSeg.bottom) / 2;
+    const cxR = (rightSeg.left + rightSeg.right) / 2;
+
+    const nearLeft = leftCandidates.filter((leftSeg) => {
+      const cyL = (leftSeg.top + leftSeg.bottom) / 2;
+      return Math.abs(cyR - cyL) <= medianHeight * 1.8;
+    });
+
+    let anchor: OcrDetectedLine | null = null;
+    if (nearLeft.length === 1) {
+      anchor = nearLeft[0]!;
+    } else if (nearLeft.length > 1) {
+      const totalAnchors = nearLeft.filter((leftSeg) => {
+        const cyL = (leftSeg.top + leftSeg.bottom) / 2;
+        return (
+          Math.abs(cyR - cyL) <= medianHeight * 1.35 &&
+          /^\s*(?:total|subtotal)\b/i.test(leftSeg.text.trim())
+        );
+      });
+      if (totalAnchors.length === 1) {
+        anchor = totalAnchors[0]!;
+      }
+    }
+
+    if (!anchor) {
+      continue;
+    }
+
+    const cyL = (anchor.top + anchor.bottom) / 2;
+    const cxL = (anchor.left + anchor.right) / 2;
+    const dx = cxR - cxL;
+    if (dx >= spanX * 0.35) {
+      slopes.push((cyR - cyL) / dx);
+    }
+  }
+
+  if (slopes.length < 2) {
+    return { slope: 0, minX };
+  }
+
+  const medianSlope = computeMedian(slopes);
+  const deviations = slopes.map((s) => Math.abs(s - medianSlope));
+  const mad = computeMedian(deviations);
+
+  if (Math.abs(medianSlope) < 0.012 || Math.abs(medianSlope) > 0.18 || mad > 0.04) {
+    return { slope: 0, minX };
+  }
+
+  return { slope: medianSlope, minX };
+}
+
 export function stitchHorizontalRows(observation: OcrReceiptObservation): readonly StitchedReceiptRow[] {
   const nonEmptyLines = observation.lines.filter((line) => line.text.trim().length > 0);
-  const boxedLines = nonEmptyLines.filter((line) => line.hasBox && line.bottom > line.top);
+  const rawBoxedLines = nonEmptyLines.filter((line) => line.hasBox && line.bottom > line.top);
 
-  if (boxedLines.length === 0) {
+  if (rawBoxedLines.length === 0) {
     const rawSource =
       nonEmptyLines.length > 0
         ? nonEmptyLines.map((line) => line.text.trim())
@@ -363,16 +493,28 @@ export function stitchHorizontalRows(observation: OcrReceiptObservation): readon
     return rawSource.map((text) => ({ text, confidence: null }));
   }
 
+  const boxedLines = filterEdgeScreenshotChromeBoxes(rawBoxedLines);
+
   const heights = boxedLines
     .map((line) => Math.max(1, line.bottom - line.top))
     .sort((a, b) => a - b);
   const medianHeight = heights[Math.floor(heights.length / 2)] ?? 20;
   const nearTolerance = Math.max(8, medianHeight * 0.5);
   const columnTolerance = Math.max(10, medianHeight * 0.68);
+  const { slope, minX } = estimateReceiptTiltSlope(boxedLines, medianHeight);
+
+  const projectedCenterY = (line: OcrDetectedLine): number => {
+    const centerY = (line.top + line.bottom) / 2;
+    if (slope === 0) {
+      return centerY;
+    }
+    const centerX = (line.left + line.right) / 2;
+    return centerY - slope * (centerX - minX);
+  };
 
   const sortedByY = [...boxedLines].sort((a, b) => {
-    const centerA = (a.top + a.bottom) / 2;
-    const centerB = (b.top + b.bottom) / 2;
+    const centerA = projectedCenterY(a);
+    const centerB = projectedCenterY(b);
     if (centerA !== centerB) {
       return centerA - centerB;
     }
@@ -382,7 +524,7 @@ export function stitchHorizontalRows(observation: OcrReceiptObservation): readon
   const rows: ActiveBoxRow[] = [];
 
   for (const line of sortedByY) {
-    const centerY = (line.top + line.bottom) / 2;
+    const centerY = projectedCenterY(line);
     let bestRow: ActiveBoxRow | null = null;
     let bestDelta = Number.POSITIVE_INFINITY;
 
@@ -408,7 +550,7 @@ export function stitchHorizontalRows(observation: OcrReceiptObservation): readon
 
     if (bestRow) {
       bestRow.segments.push(line);
-      const totalY = bestRow.segments.reduce((acc, seg) => acc + (seg.top + seg.bottom) / 2, 0);
+      const totalY = bestRow.segments.reduce((acc, seg) => acc + projectedCenterY(seg), 0);
       bestRow.meanCenterY = totalY / bestRow.segments.length;
     } else {
       rows.push({
@@ -542,7 +684,9 @@ function parseStandaloneQuantityRow(
     }
   }
 
-  const hasEmbeddedBarcode = /(?:\/\s*)?\b\d{8,14}\b/.test(restWithoutTotal);
+  const barcodeMatch = /(?:\/\s*)?\b(\d{8,14})\b/.exec(restWithoutTotal);
+  const rawBarcodeToken = barcodeMatch?.[1] ?? null;
+  const hasEmbeddedBarcode = rawBarcodeToken !== null;
 
   const strippedRest = restWithoutTotal
     .replace(/(?:\/\s*)?\b\d{8,14}\b/g, ' ')
@@ -570,6 +714,7 @@ function parseStandaloneQuantityRow(
     totalPrice,
     hasExplicitTotal: extractedTotal !== null,
     hasEmbeddedBarcode,
+    rawBarcodeToken,
     confidence,
   };
 }
@@ -834,6 +979,26 @@ function computeParseConfidence(
   return Math.round(heuristic * 100) / 100;
 }
 
+function extractBarcodeFromPrefixOrSku(
+  text: string,
+  isWeightItem: boolean,
+): string | null {
+  const dualSkuMatch = /^\s*\d{4,10}(?:\s+\d{2,4})?\s+(\d{11,14})\b/.exec(text);
+  if (dualSkuMatch?.[1]) {
+    const normalized = normalizeReceiptBarcode(dualSkuMatch[1], { isWeightItem });
+    if (normalized) {
+      return normalized;
+    }
+  }
+
+  const leadingDigitsMatch = /^\s*(\d{8,14})\s+/.exec(text);
+  if (leadingDigitsMatch?.[1]) {
+    return normalizeReceiptBarcode(leadingDigitsMatch[1], { isWeightItem });
+  }
+
+  return null;
+}
+
 function buildParsedItem(params: {
   readonly rawLine: string;
   readonly descriptionPart: string;
@@ -842,6 +1007,7 @@ function buildParsedItem(params: {
   readonly unit: MeasurementUnit;
   readonly appliedExplicitQuantity: boolean;
   readonly ocrConfidence: number | null;
+  readonly candidateBarcode?: string | null;
 }): LocalParsedReceiptItem | null {
   let workingDescription = params.descriptionPart;
   let quantity = params.quantity;
@@ -888,6 +1054,11 @@ function buildParsedItem(params: {
     unit = inferDefaultUnitForProduct(name, params.descriptionPart);
   }
 
+  const isWeightItem = unit === 'kg' || !Number.isInteger(quantity);
+  const barcode =
+    normalizeReceiptBarcode(params.candidateBarcode, { isWeightItem }) ??
+    extractBarcodeFromPrefixOrSku(params.descriptionPart, isWeightItem);
+
   const location = inferLikelyStorageLocation(name);
   const isDisposableBag = isDisposableBagName(name);
   const confidence = computeParseConfidence(name, params.price, params.ocrConfidence);
@@ -895,6 +1066,7 @@ function buildParsedItem(params: {
   return {
     rawLine: params.rawLine,
     name,
+    barcode,
     quantity,
     unit,
     price: params.price,
@@ -947,6 +1119,7 @@ export function consolidateIdenticalPricedItems(
 
     result[existingIdx] = {
       ...existing,
+      barcode: existing.barcode ?? item.barcode ?? null,
       quantity: mergedQuantity,
       price: mergedPrice,
       confidence: mergedConfidence,
@@ -957,16 +1130,148 @@ export function consolidateIdenticalPricedItems(
   return result;
 }
 
+function extractReceiptExpectedSubtotal(rows: readonly StitchedReceiptRow[]): number | null {
+  let subtotalWithoutDiscounts: number | null = null;
+  let totalAmount: number | null = null;
+  let hasDiscountBeforeTotal = false;
+
+  for (const row of rows) {
+    const raw = row.text.trim();
+    const normalized = normalizeProductName(raw);
+
+    if (
+      totalAmount === null &&
+      (DISCOUNT_OR_PROMO_REGEX.test(normalized) || NEGATIVE_AMOUNT_REGEX.test(raw))
+    ) {
+      hasDiscountBeforeTotal = true;
+    }
+
+    if (/^subtotal\s+sin\s+descuentos\b/i.test(normalized)) {
+      const m = TRAILING_PRICE_REGEX.exec(raw);
+      const parsed = m ? parseArgentinePrice(m[1] ?? '') : null;
+      if (parsed !== null && parsed > 0) {
+        subtotalWithoutDiscounts = parsed;
+      }
+    }
+
+    if (
+      totalAmount === null &&
+      /^(?:t\s*o\s*t\s*a\s*l(?:\s+a\s+pagar|\s+compra|\s+general|\s+neto)?|importe\s+total)\b/i.test(
+        normalized,
+      )
+    ) {
+      const m = TRAILING_PRICE_REGEX.exec(raw);
+      const parsed = m ? parseArgentinePrice(m[1] ?? '') : null;
+      if (parsed !== null && parsed > 0) {
+        totalAmount = parsed;
+      }
+    }
+  }
+
+  if (hasDiscountBeforeTotal && subtotalWithoutDiscounts !== null) {
+    return subtotalWithoutDiscounts;
+  }
+  return totalAmount ?? subtotalWithoutDiscounts;
+}
+
+function reconcileTrackedItemsMath(
+  trackedItems: TrackedParsedItem[],
+  detectedReceiptTotal: number | null,
+): readonly LocalParsedReceiptItem[] {
+  const allHavePrices = trackedItems.every((entry) => entry.item.price !== null);
+
+  for (let idx = 0; idx < trackedItems.length; idx += 1) {
+    const entry = trackedItems[idx]!;
+    if (entry.unitPrice === null || entry.unitPrice <= 0) {
+      continue;
+    }
+
+    let item = entry.item;
+    const unitPrice = entry.unitPrice;
+    const computedTotal = Math.round(item.quantity * unitPrice * 100) / 100;
+
+    if (item.price === null) {
+      item = { ...item, price: computedTotal };
+    } else if (Math.abs(item.price / 100 - computedTotal) <= Math.max(1, computedTotal * 0.01)) {
+      // Repair 100x OCR glitch where a missing decimal comma inflated the right-hand total
+      item = { ...item, price: computedTotal };
+    }
+
+    const tolerance = Math.max(2, computedTotal * 0.015);
+    if (item.price !== null && Math.abs(item.price - computedTotal) <= tolerance) {
+      item = {
+        ...item,
+        confidence: Math.min(0.98, Math.round((item.confidence + 0.05) * 100) / 100),
+      };
+      entry.item = item;
+      continue;
+    }
+
+    if (item.price !== null && detectedReceiptTotal !== null && allHavePrices) {
+      const otherSum = trackedItems.reduce(
+        (sum, candidate, candidateIdx) =>
+          candidateIdx === idx ? sum : sum + (candidate.item.price ?? 0),
+        0,
+      );
+      const totalTol = Math.max(2, detectedReceiptTotal * 0.01);
+      const errComputed = Math.abs(otherSum + computedTotal - detectedReceiptTotal);
+      const errLine = Math.abs(otherSum + item.price - detectedReceiptTotal);
+
+      if (errComputed <= totalTol && errComputed + 1 < errLine) {
+        item = {
+          ...item,
+          price: computedTotal,
+          confidence: Math.min(0.96, Math.round((item.confidence + 0.04) * 100) / 100),
+        };
+      } else if (
+        errLine <= totalTol &&
+        (item.unit === 'unidad' || item.unit === 'paquete')
+      ) {
+        const inferredQty = item.price / unitPrice;
+        const roundedQty = Math.round(inferredQty);
+        if (
+          roundedQty >= 1 &&
+          roundedQty <= 24 &&
+          Math.abs(inferredQty - roundedQty) <= 0.015
+        ) {
+          item = {
+            ...item,
+            quantity: roundedQty,
+            confidence: Math.min(0.96, Math.round((item.confidence + 0.04) * 100) / 100),
+          };
+        }
+      }
+    }
+
+    const finalExpected = Math.round(item.quantity * unitPrice * 100) / 100;
+    if (
+      item.price !== null &&
+      Math.abs(item.price - finalExpected) > Math.max(2, finalExpected * 0.015)
+    ) {
+      item = {
+        ...item,
+        confidence: Math.min(item.confidence, 0.65),
+      };
+    }
+
+    entry.item = item;
+  }
+
+  return trackedItems.map((entry) => entry.item);
+}
+
 export function parseArgentineReceiptFromOcr(
   observation: OcrReceiptObservation,
 ): LocalParsedReceipt {
   const stitched = stitchHorizontalRows(observation);
   const merchant = extractMerchant(stitched);
   const purchaseDate = extractPurchaseDate(stitched);
+  const detectedReceiptTotal = extractReceiptExpectedSubtotal(stitched);
 
-  const items: LocalParsedReceiptItem[] = [];
+  const trackedItems: TrackedParsedItem[] = [];
   let pendingQuantity: StandaloneQuantityInfo | null = null;
   let pendingDescription: PendingDescription | null = null;
+  let pendingBarcode: string | null = null;
   let lastItemFromPrefixQuantity = false;
   let lastItemRawDescription: string | null = null;
   let lastItemHadExplicitQuantity = false;
@@ -975,6 +1280,7 @@ export function parseArgentineReceiptFromOcr(
     const rawText = row.text.trim();
     if (!rawText || isSeparatorOrEmpty(rawText)) {
       pendingDescription = null;
+      pendingBarcode = null;
       lastItemFromPrefixQuantity = false;
       lastItemRawDescription = null;
       lastItemHadExplicitQuantity = false;
@@ -983,7 +1289,7 @@ export function parseArgentineReceiptFromOcr(
 
     const normalized = normalizeProductName(rawText);
 
-    if (items.length > 0 && FOOTER_CUTOFF_REGEX.test(normalized)) {
+    if (trackedItems.length > 0 && FOOTER_CUTOFF_REGEX.test(normalized)) {
       break;
     }
 
@@ -991,6 +1297,7 @@ export function parseArgentineReceiptFromOcr(
     if (SUB_TRAY_SCALE_BARCODE_REGEX.test(rawText)) {
       pendingDescription = null;
       pendingQuantity = null;
+      pendingBarcode = null;
       lastItemFromPrefixQuantity = false;
       lastItemRawDescription = null;
       lastItemHadExplicitQuantity = false;
@@ -1011,9 +1318,10 @@ export function parseArgentineReceiptFromOcr(
           unit: standaloneQty.unit,
           appliedExplicitQuantity: true,
           ocrConfidence: pendingDescription.confidence ?? standaloneQty.confidence,
+          candidateBarcode: standaloneQty.rawBarcodeToken ?? pendingBarcode,
         });
         if (item) {
-          items.push(item);
+          trackedItems.push({ item, unitPrice: standaloneQty.unitPrice });
           lastItemRawDescription = pendingDescription.text;
           lastItemHadExplicitQuantity = true;
         } else {
@@ -1022,14 +1330,16 @@ export function parseArgentineReceiptFromOcr(
         }
         pendingDescription = null;
         pendingQuantity = null;
+        pendingBarcode = null;
       } else if (
         pendingDescription === null &&
-        items.length > 0 &&
+        trackedItems.length > 0 &&
         !lastItemHadExplicitQuantity &&
         lastItemRawDescription !== null
       ) {
         // Case B: Cencosud/Easy post-line "qty x unitPrice / EAN" whose right-hand total stitched onto Line 1 above
-        const prev = items[items.length - 1]!;
+        const prevEntry = trackedItems[trackedItems.length - 1]!;
+        const prev = prevEntry.item;
         const matchesPrevTotal =
           prev.price !== null &&
           Math.abs(prev.price - standaloneQty.totalPrice) <= Math.max(2, prev.price * 0.01);
@@ -1043,12 +1353,17 @@ export function parseArgentineReceiptFromOcr(
             unit: standaloneQty.unit,
             appliedExplicitQuantity: true,
             ocrConfidence: prev.confidence,
+            candidateBarcode: standaloneQty.rawBarcodeToken ?? prev.barcode ?? pendingBarcode,
           });
           if (updatedItem) {
-            items[items.length - 1] = updatedItem;
+            trackedItems[trackedItems.length - 1] = {
+              item: updatedItem,
+              unitPrice: standaloneQty.unitPrice,
+            };
           }
           lastItemHadExplicitQuantity = true;
           pendingQuantity = null;
+          pendingBarcode = null;
           continue;
         }
         pendingDescription = null;
@@ -1067,6 +1382,11 @@ export function parseArgentineReceiptFromOcr(
 
     // 2) Dual-code Coto PLU + EAN line without price (tilted photo where price drifted onto next row)
     if (PLU_EAN_ONLY_REGEX.test(rawText)) {
+      const skuBarcode = extractBarcodeFromPrefixOrSku(
+        rawText,
+        pendingQuantity !== null &&
+          (pendingQuantity.unit === 'kg' || !Number.isInteger(pendingQuantity.quantity)),
+      );
       if (pendingDescription) {
         const item = buildParsedItem({
           rawLine: `${pendingDescription.text} | ${rawText}`,
@@ -1076,9 +1396,10 @@ export function parseArgentineReceiptFromOcr(
           unit: pendingQuantity?.unit ?? 'unidad',
           appliedExplicitQuantity: pendingQuantity !== null,
           ocrConfidence: pendingDescription.confidence ?? row.confidence,
+          candidateBarcode: skuBarcode ?? pendingQuantity?.rawBarcodeToken ?? pendingBarcode,
         });
         if (item) {
-          items.push(item);
+          trackedItems.push({ item, unitPrice: pendingQuantity?.unitPrice ?? null });
           lastItemRawDescription = pendingDescription.text;
           lastItemHadExplicitQuantity = pendingQuantity !== null;
         } else {
@@ -1091,12 +1412,31 @@ export function parseArgentineReceiptFromOcr(
       }
       pendingDescription = null;
       pendingQuantity = null;
+      pendingBarcode = null;
       lastItemFromPrefixQuantity = false;
       continue;
     }
 
+    // 2b) Standalone barcode line: capture valid GS1 EAN for upcoming item instead of dropping it
+    if (STANDALONE_BARCODE_REGEX.test(rawText)) {
+      const validStandalone = normalizeReceiptBarcode(rawText);
+      if (validStandalone !== null) {
+        pendingBarcode = validStandalone;
+        lastItemFromPrefixQuantity = false;
+        lastItemRawDescription = null;
+        lastItemHadExplicitQuantity = false;
+        continue;
+      }
+      pendingQuantity = null;
+      pendingDescription = null;
+      pendingBarcode = null;
+      lastItemFromPrefixQuantity = false;
+      lastItemRawDescription = null;
+      lastItemHadExplicitQuantity = false;
+      continue;
+    }
+
     if (
-      STANDALONE_BARCODE_REGEX.test(rawText) ||
       SECTION_CATEGORY_HEADERS.has(normalized) ||
       isHeaderOrFiscalNoise(rawText, normalized) ||
       SUMMARY_OR_PAYMENT_REGEX.test(normalized) ||
@@ -1105,6 +1445,7 @@ export function parseArgentineReceiptFromOcr(
     ) {
       pendingQuantity = null;
       pendingDescription = null;
+      pendingBarcode = null;
       lastItemFromPrefixQuantity = false;
       lastItemRawDescription = null;
       lastItemHadExplicitQuantity = false;
@@ -1113,6 +1454,7 @@ export function parseArgentineReceiptFromOcr(
 
     if (merchant && rawText === merchant && !TRAILING_PRICE_REGEX.test(rawText)) {
       pendingDescription = null;
+      pendingBarcode = null;
       lastItemFromPrefixQuantity = false;
       lastItemRawDescription = null;
       lastItemHadExplicitQuantity = false;
@@ -1132,24 +1474,26 @@ export function parseArgentineReceiptFromOcr(
           unit: pendingQuantity?.unit ?? 'unidad',
           appliedExplicitQuantity: pendingQuantity !== null,
           ocrConfidence: pendingDescription.confidence ?? row.confidence,
+          candidateBarcode: pendingQuantity?.rawBarcodeToken ?? pendingBarcode,
         });
         if (item) {
-          items.push(item);
+          trackedItems.push({ item, unitPrice: pendingQuantity?.unitPrice ?? null });
           lastItemRawDescription = pendingDescription.text;
           lastItemHadExplicitQuantity = pendingQuantity !== null;
         } else {
           lastItemRawDescription = null;
           lastItemHadExplicitQuantity = false;
         }
-      } else if (lastItemFromPrefixQuantity && parsedPrice !== null && items.length > 0) {
-        const prev = items[items.length - 1]!;
-        items[items.length - 1] = { ...prev, price: parsedPrice };
+      } else if (lastItemFromPrefixQuantity && parsedPrice !== null && trackedItems.length > 0) {
+        const prevEntry = trackedItems[trackedItems.length - 1]!;
+        prevEntry.item = { ...prevEntry.item, price: parsedPrice };
       } else {
         lastItemRawDescription = null;
         lastItemHadExplicitQuantity = false;
       }
       pendingDescription = null;
       pendingQuantity = null;
+      pendingBarcode = null;
       lastItemFromPrefixQuantity = false;
       continue;
     }
@@ -1161,6 +1505,11 @@ export function parseArgentineReceiptFromOcr(
       const descriptionPart = rawText.slice(0, priceMatch.index).trim();
 
       if (price !== null && countLetters(descriptionPart) === 0 && /^[0-9\s-]+$/.test(descriptionPart)) {
+        const skuBarcode = extractBarcodeFromPrefixOrSku(
+          descriptionPart,
+          pendingQuantity !== null &&
+            (pendingQuantity.unit === 'kg' || !Number.isInteger(pendingQuantity.quantity)),
+        );
         if (pendingDescription) {
           const item = buildParsedItem({
             rawLine: `${pendingDescription.text} | ${rawText}`,
@@ -1170,20 +1519,25 @@ export function parseArgentineReceiptFromOcr(
             unit: pendingQuantity?.unit ?? 'unidad',
             appliedExplicitQuantity: pendingQuantity !== null,
             ocrConfidence: pendingDescription.confidence ?? row.confidence,
+            candidateBarcode: skuBarcode ?? pendingQuantity?.rawBarcodeToken ?? pendingBarcode,
           });
           if (item) {
-            items.push(item);
+            trackedItems.push({ item, unitPrice: pendingQuantity?.unitPrice ?? null });
             lastItemRawDescription = pendingDescription.text;
             lastItemHadExplicitQuantity = pendingQuantity !== null;
           } else {
             lastItemRawDescription = null;
             lastItemHadExplicitQuantity = false;
           }
-        } else if (lastItemFromPrefixQuantity && items.length > 0) {
-          const prev = items[items.length - 1]!;
-          items[items.length - 1] = {
+        } else if (lastItemFromPrefixQuantity && trackedItems.length > 0) {
+          const prevEntry = trackedItems[trackedItems.length - 1]!;
+          const prev = prevEntry.item;
+          const prevIsWeight = prev.unit === 'kg' || !Number.isInteger(prev.quantity);
+          const resolvedSku = extractBarcodeFromPrefixOrSku(descriptionPart, prevIsWeight);
+          prevEntry.item = {
             ...prev,
             price,
+            barcode: prev.barcode ?? resolvedSku ?? null,
             rawLine: `${prev.rawLine} | ${rawText}`,
           };
         } else {
@@ -1192,6 +1546,7 @@ export function parseArgentineReceiptFromOcr(
         }
         pendingDescription = null;
         pendingQuantity = null;
+        pendingBarcode = null;
         lastItemFromPrefixQuantity = false;
         continue;
       }
@@ -1208,9 +1563,10 @@ export function parseArgentineReceiptFromOcr(
           unit: pendingQuantity?.unit ?? 'unidad',
           appliedExplicitQuantity: pendingQuantity !== null,
           ocrConfidence: row.confidence,
+          candidateBarcode: pendingQuantity?.rawBarcodeToken ?? pendingBarcode,
         });
         if (item) {
-          items.push(item);
+          trackedItems.push({ item, unitPrice: pendingQuantity?.unitPrice ?? null });
           lastItemRawDescription = descriptionPart;
           lastItemHadExplicitQuantity = pendingQuantity !== null;
         } else {
@@ -1222,6 +1578,7 @@ export function parseArgentineReceiptFromOcr(
         lastItemHadExplicitQuantity = false;
       }
       pendingQuantity = null;
+      pendingBarcode = null;
       continue;
     }
 
@@ -1239,9 +1596,10 @@ export function parseArgentineReceiptFromOcr(
         unit: pendingQuantity.unit,
         appliedExplicitQuantity: true,
         ocrConfidence: row.confidence ?? pendingQuantity.confidence,
+        candidateBarcode: pendingQuantity.rawBarcodeToken ?? pendingBarcode,
       });
       if (item) {
-        items.push(item);
+        trackedItems.push({ item, unitPrice: pendingQuantity.unitPrice });
         lastItemFromPrefixQuantity = true;
         lastItemRawDescription = rawText;
         lastItemHadExplicitQuantity = true;
@@ -1251,11 +1609,12 @@ export function parseArgentineReceiptFromOcr(
       }
       pendingQuantity = null;
       pendingDescription = null;
+      pendingBarcode = null;
       continue;
     }
 
     lastItemFromPrefixQuantity = false;
-    if (pendingDescription && items.length > 0 && rawText.length <= 22) {
+    if (pendingDescription && trackedItems.length > 0 && rawText.length <= 22) {
       pendingDescription = {
         text: `${pendingDescription.text} ${rawText}`,
         confidence: pendingDescription.confidence ?? row.confidence,
@@ -1268,11 +1627,13 @@ export function parseArgentineReceiptFromOcr(
     }
   }
 
+  const reconciledItems = reconcileTrackedItemsMath(trackedItems, detectedReceiptTotal);
+
   return {
     merchant,
     purchaseDate,
     rawText: stitched.map((row) => row.text).join('\n'),
     stitchedRows: stitched.map((row) => row.text),
-    items: consolidateIdenticalPricedItems(items),
+    items: consolidateIdenticalPricedItems(reconciledItems),
   };
 }

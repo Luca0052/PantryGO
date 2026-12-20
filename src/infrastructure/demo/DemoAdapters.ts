@@ -53,6 +53,11 @@ import {
   NotificationSchedulerPort,
   ReminderPreferencesRepository,
 } from '../../domain/ports/NotificationPort';
+import {
+  ProductBarcodeCatalogEntry,
+  ProductBarcodeCatalogPort,
+  UpsertHouseholdBarcodeInput,
+} from '../../domain/ports/ProductBarcodeCatalogPort';
 import { ProcessReceiptResult, ReceiptParserPort } from '../../domain/ports/ReceiptParserPort';
 import { CreateReceiptInput, ReceiptRepository } from '../../domain/ports/ReceiptRepository';
 import {
@@ -91,6 +96,7 @@ export class DemoStore {
   public receipts: Receipt[];
   public receiptItems: ReceiptItem[];
   public essentials: EssentialProductRule[];
+  public productCatalog = new Map<string, ProductBarcodeCatalogEntry>();
   public reminderPreferences = new Map<string, ReminderPreferences>();
   public scheduledDigests = new Map<string, readonly DailyExpirationDigest[]>();
   private sequence = 100;
@@ -931,6 +937,11 @@ export class DemoAccountDataAdapter implements AccountDataPort {
     this.store.reminderPreferences.delete(householdId);
     this.store.scheduledDigests.delete(householdId);
     this.store.essentials = this.store.essentials.filter((e) => e.householdId !== householdId);
+    for (const key of Array.from(this.store.productCatalog.keys())) {
+      if (key.startsWith(`${householdId}:`)) {
+        this.store.productCatalog.delete(key);
+      }
+    }
   }
 }
 
@@ -1054,5 +1065,35 @@ export class DemoAppUpdateAdapter implements AppUpdatePort {
 
   async checkAndApplyUpdate(): Promise<AppUpdateActionOutcome> {
     return { status: 'not_supported' };
+  }
+}
+
+export class DemoProductBarcodeCatalogAdapter implements ProductBarcodeCatalogPort {
+  constructor(private readonly store: DemoStore) {}
+
+  async resolveBarcodes(
+    householdId: string,
+    barcodes: readonly string[],
+  ): Promise<ReadonlyMap<string, ProductBarcodeCatalogEntry>> {
+    const resolved = new Map<string, ProductBarcodeCatalogEntry>();
+    for (const barcode of barcodes) {
+      const entry = this.store.productCatalog.get(`${householdId}:${barcode}`);
+      if (entry) {
+        resolved.set(barcode, entry);
+      }
+    }
+    return resolved;
+  }
+
+  async rememberConfirmedProducts(entries: readonly UpsertHouseholdBarcodeInput[]): Promise<void> {
+    for (const entry of entries) {
+      this.store.productCatalog.set(`${entry.householdId}:${entry.barcode}`, {
+        barcode: entry.barcode,
+        name: entry.name.trim(),
+        location: entry.location,
+        unit: entry.unit,
+        source: 'household',
+      });
+    }
   }
 }

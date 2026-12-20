@@ -33,6 +33,7 @@ export interface ReceiptItem {
   readonly receiptId: string;
   readonly rawLine: string;
   readonly detectedName: string | null;
+  readonly barcode?: string | null;
   readonly quantity: number | null;
   readonly unit: MeasurementUnit | null;
   readonly price: number | null;
@@ -58,6 +59,7 @@ export interface ConfirmedReceiptItemInput {
 export interface ParsedReceiptLine {
   readonly rawLine: string;
   readonly name: string | null;
+  readonly barcode?: string | null;
   readonly quantity: number | null;
   readonly unit: MeasurementUnit | null;
   readonly price: number | null;

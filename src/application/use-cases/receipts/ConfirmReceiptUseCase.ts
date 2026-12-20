@@ -10,8 +10,13 @@ import {
 import { NotFoundError } from '../../../domain/errors/AppError';
 import { InventoryRepository } from '../../../domain/ports/InventoryRepository';
 import { LoggerPort } from '../../../domain/ports/LoggerPort';
+import {
+  ProductBarcodeCatalogPort,
+  UpsertHouseholdBarcodeInput,
+} from '../../../domain/ports/ProductBarcodeCatalogPort';
 import { ReceiptRepository } from '../../../domain/ports/ReceiptRepository';
 import { ShoppingRepository } from '../../../domain/ports/ShoppingRepository';
+import { normalizeReceiptBarcode } from '../../../domain/services/BarcodeValidator';
 import { HouseholdAccessGuard } from '../../services/HouseholdAccessGuard';
 
 export interface ConfirmReceiptCommand {
@@ -35,6 +40,7 @@ export class ConfirmReceiptUseCase {
     private readonly logger: LoggerPort,
     private readonly onInventoryChanged?: (householdId: string) => Promise<void>,
     private readonly shoppingRepository?: ShoppingRepository,
+    private readonly productBarcodeCatalog?: ProductBarcodeCatalogPort,
   ) {}
 
   async execute(command: ConfirmReceiptCommand): Promise<ConfirmReceiptResult> {
@@ -115,6 +121,41 @@ export class ConfirmReceiptUseCase {
       'confirmed',
       null,
     );
+
+    if (this.productBarcodeCatalog && validatedSelected.length > 0) {
+      try {
+        const existingById = new Map(existingReceiptItems.map((item) => [item.id, item]));
+        const catalogEntries: UpsertHouseholdBarcodeInput[] = [];
+
+        for (const item of validatedSelected) {
+          const original = existingById.get(item.receiptItemId);
+          const normalizedBarcode = normalizeReceiptBarcode(original?.barcode, {
+            isWeightItem: item.unit === 'kg' || (item.quantity !== null && !Number.isInteger(item.quantity)),
+          });
+          if (!normalizedBarcode) {
+            continue;
+          }
+          catalogEntries.push({
+            householdId: command.householdId,
+            barcode: normalizedBarcode,
+            name: item.name,
+            location: item.location,
+            unit: item.unit,
+            updatedBy: session.userId,
+          });
+        }
+
+        if (catalogEntries.length > 0) {
+          await this.productBarcodeCatalog.rememberConfirmedProducts(catalogEntries);
+        }
+      } catch {
+        this.logger.warn('Failed to update household barcode catalog after receipt confirmation', {
+          action: 'confirm_receipt_barcode_catalog_sync_failed',
+          entity: 'receipt',
+          entityId: receipt.id,
+        });
+      }
+    }
 
     let completedShoppingCount = 0;
     if (this.shoppingRepository && validatedSelected.length > 0) {
