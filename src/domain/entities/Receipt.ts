@@ -158,6 +158,9 @@ const FREEZER_KEYWORDS = [
   'patitas',
   'nugget',
   'hielo',
+  'frigor',
+  'chomp',
+  'palito',
 ];
 
 const FRIDGE_KEYWORDS = [
@@ -169,6 +172,7 @@ const FRIDGE_KEYWORDS = [
   'tregar',
   'milkaut',
   'yogur',
+  'yog',
   'queso',
   'manteca',
   'crema',
@@ -222,7 +226,7 @@ const FRIDGE_KEYWORDS = [
   'tapa',
   'ravioles',
   'noquis',
-  'tomate',
+  'tomat',
   'lechuga',
   'espinaca',
   'rucula',
@@ -267,6 +271,14 @@ const NON_FOOD_OR_OTHER_KEYWORDS = [
   'zapatos',
   'colgador',
   'percha',
+  'carbon',
+  'encendid',
+  'encencid',
+  'pastilla encendido',
+  'after shave',
+  'aftr',
+  'gillette',
+  'sensor',
 ];
 
 export function isDisposableBagName(nameOrRawLine: string | null): boolean {

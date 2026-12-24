@@ -139,7 +139,8 @@ export class OnDeviceMlKitReceiptParserAdapter implements ReceiptParserPort {
       }
     }
 
-    const rows = parsed.items.map((item) => {
+    const baseCreatedAtMs = Date.now();
+    const rows = parsed.items.map((item, index) => {
       const catalogMatch = item.barcode ? (catalogByBarcode.get(item.barcode) ?? null) : null;
       const resolvedName = catalogMatch ? catalogMatch.name : item.name;
       const resolvedLocation = catalogMatch ? catalogMatch.location : item.location;
@@ -172,6 +173,7 @@ export class OnDeviceMlKitReceiptParserAdapter implements ReceiptParserPort {
         confirmed_quantity: safeQuantity,
         confirmed_unit: resolvedUnit,
         confirmed_location: resolvedLocation,
+        created_at: new Date(baseCreatedAtMs + index).toISOString(),
       };
     });
 

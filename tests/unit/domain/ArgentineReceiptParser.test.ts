@@ -627,4 +627,178 @@ describe('ArgentineReceiptParser', () => {
     expect(parsedInconsistent.items).toHaveLength(1);
     expect(parsedInconsistent.items[0]!.confidence).toBeLessThanOrEqual(0.65);
   });
+
+  it('should_parse_real_sup_la_florida_dot_matrix_receipt_with_all_16_items_weighed_plu_and_clean_names', () => {
+    // Arrange: exact ML Kit OCR text captured from Sup. La Florida dot-matrix receipt (with ~0.66 per-line OCR confidence)
+    const rawLines = [
+      'SuP.La Florida',
+      'J.S.Fernaniez 1235-San Isidro-fcia. Bs.As',
+      '013?',
+      'Fecha: 14-02-98  Hora :21:09',
+      'Caja : 004  Ticket : 91 Oper: 4',
+      '25167  CAREON  $ 2.39',
+      '4240012603 MNA ATR SENSOR  $ 4.89',
+      '779043000251 CHOMP CRMA FRIGOR  $ 3.89',
+      'T79392201020 FINDAPOY ERICK  $ 1.19',
+      '779460000323 CHIPITS TERRABUSI  $ 0.74',
+      '779004008745 TENTALIGHT  $ 1.14',
+      '21598300000 0.428 X $ 15.33',
+      'SALCHICHA MERCEDI$ 6,56',
+      '779181342141 P.D/TOROS PHLO LI  $ 1.45',
+      '77908500146 CCA COLA  $ 1.79',
+      '22718700000 1.174 X$ 5.79',
+      'COLITA EXFORTACIO  $ 6.80',
+      '2240390000 1.152 X$ 3.29',
+      'TOHATITO SELECC N  $3.79',
+      '779394049502 YOGUR BB ENT L.SR  $3.15',
+      '570130424125 FASTILLA ENCENCID  $4.99',
+      '779594061100 LECHE DESC L.SRNS  $ 0.79',
+      '779394025001 YOGLIR DES BTD SER  $ 0.99',
+      'T79698900071 PAN DIET BIMBO  $ 1.65',
+      'TOTAL  $  46.20',
+      'Kastercard  $ 46.20',
+      'Cliente : 5399012586250832',
+      'CAMBIO  $ 0.0o',
+      'Productos: 16 Cajer0: 55 CARRO.MONICA',
+      'Muchas Gracias Por Su Preferencia',
+      'A CONSLUIMTDOR FINAL',
+    ];
+
+    const observation = {
+      fullText: rawLines.join('\n'),
+      lines: rawLines.map((text, idx) => ({
+        text,
+        left: 20,
+        top: idx * 30,
+        right: 420,
+        bottom: idx * 30 + 20,
+        hasBox: true,
+        confidence: 0.66,
+      })),
+    };
+
+    // Act
+    const parsed = parseArgentineReceiptFromOcr(observation);
+
+    // Assert
+    expect(parsed.purchaseDate).toBe('1998-02-14');
+    expect(parsed.items).toHaveLength(16);
+
+    const totalSum =
+      Math.round(parsed.items.reduce((acc, item) => acc + (item.price ?? 0), 0) * 100) / 100;
+    expect(totalSum).toBe(46.2);
+
+    // Every structurally clean priced item must NOT trigger false review warnings from 0.66 dot-matrix glyph confidence
+    for (const item of parsed.items) {
+      expect(item.confidence).toBeGreaterThanOrEqual(0.75);
+    }
+
+    expect(parsed.items[0]).toMatchObject({ name: 'Carbón', price: 2.39, location: 'other' });
+    expect(parsed.items[1]).toMatchObject({ name: 'Mna atr sensor', price: 4.89, location: 'other' });
+    expect(parsed.items[2]).toMatchObject({
+      name: 'Chomp crema Frigor',
+      barcode: '7790430002516',
+      price: 3.89,
+      location: 'freezer',
+    });
+    expect(parsed.items[3]).toMatchObject({
+      name: 'Pindapoy brick',
+      barcode: '7793922010204',
+      price: 1.19,
+    });
+    expect(parsed.items[4]).toMatchObject({
+      name: 'Chipits Terrabusi',
+      barcode: '7794600003235',
+      price: 0.74,
+    });
+    expect(parsed.items[6]).toMatchObject({
+      name: 'Salchicha mercedi',
+      quantity: 0.428,
+      unit: 'kg',
+      price: 6.56,
+      location: 'fridge',
+    });
+    expect(parsed.items[7]).toMatchObject({
+      name: 'Paso de los Toros pomelo light',
+      barcode: '7791813421412',
+      price: 1.45,
+    });
+    expect(parsed.items[8]).toMatchObject({ name: 'Coca Cola', price: 1.79 });
+    expect(parsed.items[9]).toMatchObject({
+      name: 'Colita exportación',
+      quantity: 1.174,
+      unit: 'kg',
+      price: 6.8,
+      location: 'fridge',
+    });
+    expect(parsed.items[10]).toMatchObject({
+      name: 'Tomatito selección n',
+      quantity: 1.152,
+      unit: 'kg',
+      price: 3.79,
+      location: 'fridge',
+    });
+    expect(parsed.items[11]).toMatchObject({
+      name: 'Yogur bebible entero La Serenísima',
+      price: 3.15,
+      location: 'fridge',
+    });
+    expect(parsed.items[12]).toMatchObject({
+      name: 'Pastilla encendido',
+      price: 4.99,
+      location: 'other',
+    });
+    expect(parsed.items[13]).toMatchObject({
+      name: 'Leche descremada La Serenísima',
+      price: 0.79,
+      location: 'fridge',
+    });
+    expect(parsed.items[14]).toMatchObject({
+      name: 'Yogur descremado batido Ser',
+      barcode: '7793940250019',
+      price: 0.99,
+      location: 'fridge',
+    });
+    expect(parsed.items[15]).toMatchObject({
+      name: 'Pan diet Bimbo',
+      barcode: '7796989000713',
+      price: 1.65,
+    });
+  });
+
+  it('should_parse_hasar_barcode_price_above_description_and_ignore_ocr_subtotal_and_cancellations', () => {
+    // Arrange: La Genovesa Hasar fiscal format
+    const hasarTicket = [
+      'La Genovesa',
+      '779808568014  (21.00)  28.00',
+      'JUGO CITRIC NARANJA',
+      '7793940135296.000 X 12,47  74.82',
+      'YOGUR SER CEREAL  (21.00)',
+      '779394013529 -2.000 X 12.47  -24,94',
+      'YOGUR SER CEREAL  (21.00)',
+      'Subsot.  77,88',
+      'Ssbtot.  77.88',
+      'Subtol.  77.88',
+      'TOTAL  $  77.88',
+    ].join('\n');
+
+    // Act
+    const parsed = parseArgentineReceiptFromOcr({ fullText: hasarTicket, lines: [] });
+
+    // Assert: 2 real items, zero Subsot/Ssbtot/Subtol noise, cancelled line skipped
+    expect(parsed.items).toHaveLength(2);
+    expect(parsed.items[0]).toMatchObject({
+      name: 'Jugo citric naranja',
+      barcode: '7798085680141',
+      quantity: 1,
+      price: 28,
+    });
+    expect(parsed.items[1]).toMatchObject({
+      name: 'Yogur Ser cereal',
+      quantity: 6,
+      unit: 'unidad',
+      price: 74.82,
+      location: 'fridge',
+    });
+  });
 });

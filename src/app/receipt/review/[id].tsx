@@ -36,10 +36,8 @@ export default function ReceiptReviewScreen(): React.JSX.Element {
     try {
       const data = await container.getReceiptReview.getForReview(household.id, id);
       setReceipt(data.receipt);
-      const sortedLines = [...data.items]
-        .sort((a, b) => Number(b.needsReview) - Number(a.needsReview))
-        .map(toEditableReceiptLine);
-      setLines(sortedLines);
+      const orderedLines = data.items.map(toEditableReceiptLine);
+      setLines(orderedLines);
     } catch (error) {
       if (await handleHouseholdError(error)) {
         return;
@@ -172,7 +170,7 @@ export default function ReceiptReviewScreen(): React.JSX.Element {
       <View style={styles.summaryBanner}>
         <Text style={styles.summaryText}>
           {reviewCount > 0
-            ? `${reviewCount} ${reviewCount === 1 ? 'línea dudosa' : 'líneas dudosas'} arriba para revisar · ${selectedCount} seleccionados`
+            ? `${reviewCount} ${reviewCount === 1 ? 'línea marcada para revisar' : 'líneas marcadas para revisar'} · ${selectedCount} seleccionados`
             : `Todas las líneas claras · ${selectedCount} seleccionados`}
         </Text>
       </View>

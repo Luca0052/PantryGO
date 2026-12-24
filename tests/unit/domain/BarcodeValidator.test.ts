@@ -40,4 +40,18 @@ describe('BarcodeValidator', () => {
     expect(isGlobalRetailGs1Barcode('2082004201414')).toBe(false);
     expect(isGlobalRetailGs1Barcode('0254231700651')).toBe(false);
   });
+
+  it('should_repair_ocr_lookalikes_and_restore_12_column_truncated_779_ean13', () => {
+    // 12-column Argentine POS truncated 779 codes -> 13-digit EAN-13 with computed GS1 check digit
+    expect(normalizeReceiptBarcode('779460000323')).toBe('7794600003235');
+    expect(normalizeReceiptBarcode('T79698900071')).toBe('7796989000713');
+    expect(normalizeReceiptBarcode('T79392201020')).toBe('7793922010204');
+    expect(isValidGs1Checksum('7794600003235')).toBe(true);
+    expect(isValidGs1Checksum('7796989000713')).toBe(true);
+    expect(isValidGs1Checksum('7793922010204')).toBe(true);
+    expect(isGlobalRetailGs1Barcode('T79698900071')).toBe(true);
+
+    // 13-digit barcode with corrupted check digit must still be rejected
+    expect(normalizeReceiptBarcode('7791231103175')).toBeNull();
+  });
 });
