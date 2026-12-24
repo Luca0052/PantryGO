@@ -801,4 +801,285 @@ describe('ArgentineReceiptParser', () => {
       location: 'fridge',
     });
   });
+
+  it('should_parse_4_decimal_pos_multipliers_and_subtotal_s_desc_with_negative_dollar_discounts', () => {
+    // Arrange Case 1: Día Argentina SA (Ley 27.743 + 4-decimal quantity & unit price)
+    const diaTicket = [
+      'DIA ARGENTINA SA',
+      'CUIT :30685849751',
+      'AV DEL LIBERTADOR 6761 (BELGRAN',
+      'NÚÑEZ',
+      'IVA RESPONSABLE INSCRIPTO',
+      'TIQUE FACTURA B NUM. 04712 - 00116390',
+      'FECHA: 08-01-2025 HORA:20:56:02',
+      'Nro transaccion: 005090200859836',
+      'A CONSUMIDOR FINAL',
+      'Cant./Precio Unit.',
+      'Descripcion (%IVA) [%BI ] IMPORTE',
+      '1,0000 x   3100,0000',
+      'GASEOSA COCA SIN AZU (21,00)   3100,00',
+      'TOTAL                          3100,00',
+      'REG. TRANSPARENCIA FISCAL AL CONSUMIDOR',
+      'IVA CONTENIDO                   538,02',
+    ].join('\n');
+
+    const parsedDia = parseArgentineReceiptFromOcr({ fullText: diaTicket, lines: [] });
+
+    expect(parsedDia.merchant).toBe('DIA ARGENTINA SA');
+    expect(parsedDia.purchaseDate).toBe('2025-01-08');
+    expect(parsedDia.items).toHaveLength(1);
+    expect(parsedDia.items[0]).toMatchObject({
+      name: 'Gaseosa coca sin azúcar',
+      quantity: 1,
+      unit: 'unidad',
+      price: 3100,
+    });
+
+    // Arrange Case 2: Factura B 2026 with 4-decimal thousands unit price + Subtotal s/desc + "$ -amount" discounts
+    const facturaB2026 = [
+      'Inicio de Actividades: 2016-04-01',
+      'Responsable Inscripto',
+      'A CONSUMIDOR FINAL',
+      'Mesa: 12',
+      'Mozo: Nelson',
+      '9/5/2026 19:41   Nro.: 00012-00030363',
+      'Factura B',
+      'ORIGINAL (Cod. 006)',
+      'Cantidad x Precio Unit.',
+      '6,000 x $ 4.300,0000',
+      'Cubierto                      $ 25.800,00',
+      '1,000 x $ 20.700,0000',
+      'Provoleta                     $ 20.700,00',
+      'Subtotal s/desc:              $ 46.500,00',
+      'Desc Happy Hour               $ -34.440,00',
+      'TOTAL:                        $ 12.060,00',
+    ].join('\n');
+
+    const parsedFacturaB = parseArgentineReceiptFromOcr({ fullText: facturaB2026, lines: [] });
+
+    expect(parsedFacturaB.purchaseDate).toBe('2026-05-09');
+    expect(parsedFacturaB.items).toHaveLength(2);
+    expect(parsedFacturaB.items[0]).toMatchObject({
+      name: 'Cubierto',
+      quantity: 6,
+      unit: 'unidad',
+      price: 25800,
+    });
+    expect(parsedFacturaB.items[1]).toMatchObject({
+      name: 'Provoleta',
+      quantity: 1,
+      unit: 'unidad',
+      price: 20700,
+    });
+  });
+
+  it('should_parse_carrefour_2_line_wrapped_first_item_40_char_truncated_weight_and_2do60_promo', () => {
+    // Arrange: Carrefour Vicente López (wrapped 20+20 char first item + EAN below + 4-decimal multiplier + X 500 GRS continuation)
+    const carrefourVteLopez = [
+      '2 -CARREFOUR.',
+      'VICENTE LOPEZ.',
+      'Orientacion al Consumidor Pcia',
+      'INC S.A.',
+      'CUIT Nro.: 30-68731043-4',
+      'IVA RESPONSABLE INSCRIPTO',
+      'A CONSUMIDOR FINAL',
+      'P.V. Nro.: 0153   Nro. T. 00220344',
+      'Fecha 17/03/19    Hora 10:48:36',
+      'MERMELADA DE ROSA MO',
+      'SQUETA EL BROCAL X 4',
+      '7798088960363               158.00',
+      '2,0000 * 120,0000',
+      'PAN ARTESANAL BIMBO',
+      'X 500 GRS',
+      '7796989008542               240.00',
+      '2do60%-PAN BLAN-BIM',
+      'BONIF.                       72.00',
+      'RECARGO VISA 2 CUOTAS CON    29.37',
+      'TOTAL                       355,37',
+    ].join('\n');
+
+    // Act
+    const parsed = parseArgentineReceiptFromOcr({ fullText: carrefourVteLopez, lines: [] });
+
+    // Assert
+    expect(parsed.merchant).toBe('2 -CARREFOUR.');
+    expect(parsed.purchaseDate).toBe('2019-03-17');
+    expect(parsed.items).toHaveLength(2);
+    expect(parsed.items[0]).toMatchObject({
+      name: 'Mermelada de rosa mosqueta el brocal',
+      barcode: '7798088960363',
+      quantity: 1,
+      unit: 'unidad',
+      price: 158,
+    });
+    expect(parsed.items[1]).toMatchObject({
+      name: 'Pan artesanal Bimbo 500g',
+      barcode: '7796989008542',
+      quantity: 2,
+      unit: 'unidad',
+      price: 240,
+    });
+  });
+
+  it('should_parse_hasar_slash_multiplier_and_inline_vat_on_multiplier_without_matching_dates', () => {
+    // Arrange Case 1: Doña Salta (spaced title, TELEF., 4-decimal multiplier with inline "(21.00)")
+    const donaSalta = [
+      'D O Ñ A   S A L T A',
+      'SUONE S.A.',
+      'C.U.I.T. Nro.: 30711372322',
+      'TELEF.: 0387-4321921',
+      'IVA RESPONSABLE INSCRIPTO',
+      'FECHA : 23-08-15   HORA : 23:12:46',
+      '2.000x12.0000      (21.00)',
+      'CUBIERTOS                    24.00',
+      '4.000x13.0000      (21.00)',
+      'EMPANADA DE CARNE            52.00',
+      'TOTAL                      $253.00',
+    ].join('\n');
+
+    const parsedSalta = parseArgentineReceiptFromOcr({ fullText: donaSalta, lines: [] });
+
+    expect(parsedSalta.merchant).toBe('DOÑA SALTA');
+    expect(parsedSalta.purchaseDate).toBe('2015-08-23');
+    expect(parsedSalta.items).toHaveLength(2);
+    expect(parsedSalta.items[0]).toMatchObject({ name: 'Cubiertos', quantity: 2, price: 24 });
+    expect(parsedSalta.items[1]).toMatchObject({ name: 'Empanada de carne', quantity: 4, price: 52 });
+
+    // Arrange Case 2: Pinamar Hasar with "/" multiplier ("2.000 / 39.00")
+    const pinamarTicket = [
+      'ANDRADE NAHUEL HORACIO',
+      'C.U.I.T. Nro : 23-33086889-9',
+      'Fecha : 20-05-17   Hora : 23:37:45',
+      'EMPANADA ATN      (21.00)   31.00',
+      '2.000 / 39.00',
+      'AQ PERA 500 CC    (21.00)   78.00',
+      'TOTAL                      109.00',
+    ].join('\n');
+
+    const parsedPinamar = parseArgentineReceiptFromOcr({ fullText: pinamarTicket, lines: [] });
+
+    expect(parsedPinamar.purchaseDate).toBe('2017-05-20');
+    expect(parsedPinamar.items).toHaveLength(2);
+    expect(parsedPinamar.items[0]).toMatchObject({ name: 'Empanada atún', quantity: 1, price: 31 });
+    expect(parsedPinamar.items[1]).toMatchObject({ name: 'Aq pera 500ml', quantity: 2, price: 78 });
+  });
+
+  it('should_parse_afip_electronic_invoices_factura_a_b_c_with_wrapped_rows_and_overlapped_columns', () => {
+    // Arrange Case 1: Mendoza Vinos Boutique (Factura B with clean tabular columns)
+    const facturaBMendoza = [
+      'Razon Social: Mendoza Vinos Boutique   B',
+      'Domicilio Comercial: Av. San Martín 220, Mendoza, Mendoza',
+      'Condicion IVA: Responsable Inscripto',
+      'CUIT: 30430433640',
+      'Codigo: 006',
+      'Punto de Venta: 09247',
+      'Comp. Nro: 00012006',
+      'Fecha Emision: 24/06/2025',
+      'Apellido y Nombre / Razon Social: Florencia Duarte',
+      'Documento: CUIT 30242924785',
+      'Codigo  Descripcion  Cantidad  U. Medida  Precio Unit. (ARS)  % Bonif  Imp. Bonif. (ARS)  Subtotal (ARS)',
+      'VIN-002  Vino Blanco Seco Chardonnay 2024  10  unidades  29.119,86  0%  0,00  291.198,60',
+      '0002  Productos varios  1  unidades  67.946,34  0%  0,00  67.946,34',
+      'Importes',
+      'Importe Neto ($)  296.814,00',
+      'IVA ($)  62.330,94',
+      'Otros ($)  0,00',
+      'Total ($)  359.144,94',
+      'CAE: 62581251472990',
+      'Vencimiento CAE: 20/07/2025',
+    ].join('\n');
+
+    const parsedMendoza = parseArgentineReceiptFromOcr({ fullText: facturaBMendoza, lines: [] });
+
+    expect(parsedMendoza.merchant).toBe('Mendoza Vinos Boutique');
+    expect(parsedMendoza.purchaseDate).toBe('2025-06-24');
+    expect(parsedMendoza.items).toHaveLength(2);
+    expect(parsedMendoza.items[0]).toMatchObject({
+      name: 'Vino Blanco Seco Chardonnay 2024',
+      quantity: 10,
+      unit: 'unidad',
+      price: 291198.6,
+    });
+    expect(parsedMendoza.items[1]).toMatchObject({
+      name: 'Productos varios',
+      quantity: 1,
+      unit: 'unidad',
+      price: 67946.34,
+    });
+
+    // Arrange Case 2: Óptica Moderna S.R.L. (3-line wrapped description + touching columns "unidades178.024,89" & "0,0D78.024,89")
+    const facturaOptica = [
+      'Óptica Moderna S.R.L.',
+      'Comprobante  Fecha: 01/02/2025',
+      'Codigo: 006  Comp. Nro: 00129-00013370',
+      'Emisor',
+      'Razon Social: Óptica Moderna S.R.L.',
+      'CUIT: 30119509641',
+      'Receptor',
+      'Razon Social: María López',
+      'Codigo  Descripcion  Cantidad  U.  Precio  %  Imp.  Subtotal',
+      'Medida  Unit. (ARS)  Bonif  Bonif. (ARS)  (ARS)',
+      'ARO-001  Armazón de acero inoxidable  1  unidades178.024,89  0%  0,0D78.024,89',
+      'con montura sport, color plata',
+      'mate',
+      'Importes',
+      'Importe Neto ($)  161.108,50',
+      'IVA ($)  16.916,39',
+      'Total ($)  178.024,89',
+    ].join('\n');
+
+    const parsedOptica = parseArgentineReceiptFromOcr({ fullText: facturaOptica, lines: [] });
+
+    expect(parsedOptica.merchant).toBe('Óptica Moderna S.R.L.');
+    expect(parsedOptica.purchaseDate).toBe('2025-02-01');
+    expect(parsedOptica.items).toHaveLength(1);
+    expect(parsedOptica.items[0]).toMatchObject({
+      name: 'Armazón de acero inoxidable con montura sport, color plata mate',
+      quantity: 1,
+      unit: 'unidad',
+      price: 178024.89,
+    });
+
+    // Arrange Case 3: Suministros Médicos Córdoba S.A. (Factura A with multi-line item + multiple items + CAE footer)
+    const facturaACordoba = [
+      'Factura A  Suministros Médicos Córdoba S.A.',
+      'Codigo: 001  Fecha: 07/01/2026',
+      'Emisor',
+      'Razon Social: Suministros Médicos Córdoba S.A.',
+      'CUIT: 30414294967',
+      'Receptor',
+      'Razon Social: Serigrafía y Comunicación S.R.L.',
+      'Codigo  Descripcion  Cantidad  U. Medida  Precio Unit. (ARS)  % Bonif  Imp. Bonif. (ARS)  Subtotal (ARS)',
+      'CGS-010  Actualización de listado de seguros de salud  1  unidades  26.740,00  0%  0,00  26.740,00',
+      '(actualización trimestral)',
+      'AGQ-010  Herbicida glifosato 41% SL, 10L  3  unidades  240.660,00  0%  0,00  721.980,00',
+      'ANT-003  Antibiótico de amplio espectro  1  unidades  201.552,75  0%  0,00  201.552,75',
+      'Importes',
+      'Importe Neto ($)  950.272,75',
+      'IVA ($)  240.068,38',
+      'Total ($)  1.190.341,13',
+      'CAE: 26285713187915',
+    ].join('\n');
+
+    const parsedCordoba = parseArgentineReceiptFromOcr({ fullText: facturaACordoba, lines: [] });
+
+    expect(parsedCordoba.merchant).toBe('Suministros Médicos Córdoba S.A.');
+    expect(parsedCordoba.purchaseDate).toBe('2026-01-07');
+    expect(parsedCordoba.items).toHaveLength(3);
+    expect(parsedCordoba.items[0]).toMatchObject({
+      name: 'Actualización de listado de seguros de salud (actualización trimestral)',
+      quantity: 1,
+      price: 26740,
+    });
+    expect(parsedCordoba.items[1]).toMatchObject({
+      name: 'Herbicida glifosato 41% SL, 10L',
+      quantity: 3,
+      price: 721980,
+    });
+    expect(parsedCordoba.items[2]).toMatchObject({
+      name: 'Antibiótico de amplio espectro',
+      quantity: 1,
+      price: 201552.75,
+    });
+  });
 });
