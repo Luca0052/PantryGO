@@ -20,7 +20,7 @@ import {
   isMembershipActive,
 } from '../../src/domain/entities/Household';
 import { InventoryItem } from '../../src/domain/entities/InventoryItem';
-import { Receipt, ReceiptItem } from '../../src/domain/entities/Receipt';
+import { Receipt, ReceiptItem, splitReceiptStoragePaths } from '../../src/domain/entities/Receipt';
 import { ShoppingItem, ShoppingList } from '../../src/domain/entities/ShoppingList';
 import { UserSession } from '../../src/domain/entities/User';
 import { AccountDataPort } from '../../src/domain/ports/AccountDataPort';
@@ -555,11 +555,14 @@ export class InMemoryReceiptStorage implements ReceiptStoragePort {
   }
 
   async createSignedViewUrl(storagePath: string, expiresInSeconds: number): Promise<string> {
-    return `https://signed.example.local/${storagePath}?ttl=${expiresInSeconds}`;
+    const primaryPath = splitReceiptStoragePaths(storagePath)[0] ?? storagePath;
+    return `https://signed.example.local/${primaryPath}?ttl=${expiresInSeconds}`;
   }
 
   async deleteImage(storagePath: string): Promise<void> {
-    this.storedPaths.delete(storagePath);
+    for (const path of splitReceiptStoragePaths(storagePath)) {
+      this.storedPaths.delete(path);
+    }
   }
 }
 

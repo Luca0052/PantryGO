@@ -808,7 +808,8 @@ export class DemoReceiptStorageAdapter implements ReceiptStoragePort {
   }
 
   async createSignedViewUrl(storagePath: string, _expiresInSeconds: number): Promise<string> {
-    return `demo-storage://${storagePath}`;
+    const firstPath = storagePath.split(/\r?\n/)[0]?.trim() || storagePath;
+    return `demo-storage://${firstPath}`;
   }
 
   async deleteImage(_storagePath: string): Promise<void> {
@@ -822,9 +823,18 @@ export class DemoReceiptParserAdapter implements ReceiptParserPort {
   async processUploadedReceipt(
     receiptId: string,
     householdId: string,
+    options?: { readonly images?: readonly unknown[] },
   ): Promise<ProcessReceiptResult> {
     const nowIso = new Date().toISOString();
     const todayIso = isoDaysFromToday(0);
+    const existingReceipt = this.store.receipts.find(
+      (r) => r.id === receiptId && r.householdId === householdId,
+    );
+    const photoCount = Math.max(
+      options?.images?.length ?? 0,
+      existingReceipt ? existingReceipt.storagePath.split(/\r?\n/).filter(Boolean).length : 1,
+    );
+    const isMultiPhoto = photoCount > 1;
 
     this.store.receipts = this.store.receipts.map((r) =>
       r.id === receiptId && r.householdId === householdId
@@ -833,8 +843,9 @@ export class DemoReceiptParserAdapter implements ReceiptParserPort {
             status: 'needs_review',
             merchant: 'Supermercado Demo AR',
             purchaseDate: todayIso,
-            rawText:
-              'LECHE DESC 1L\nPAN LACTAL INT 500G\nTOMATE PERITA 1.25KG\nMEDALLON POLLO CONG\nBOLSA CAMISETA X1',
+            rawText: isMultiPhoto
+              ? 'LECHE DESC 1L\nPAN LACTAL INT 500G\nTOMATE PERITA 1.25KG\nMEDALLON POLLO CONG\nBOLSA CAMISETA X1\nYOGUR BEBIBLE 1L\nARROZ LARGO FINO 1KG'
+              : 'LECHE DESC 1L\nPAN LACTAL INT 500G\nTOMATE PERITA 1.25KG\nMEDALLON POLLO CONG\nBOLSA CAMISETA X1',
             updatedAt: nowIso,
           }
         : r,
@@ -893,6 +904,30 @@ export class DemoReceiptParserAdapter implements ReceiptParserPort {
         location: 'other' as const,
         isSelected: false,
       },
+      ...(isMultiPhoto
+        ? [
+            {
+              rawLine: 'YOGUR BEBIBLE 1L',
+              name: 'Yogur bebible 1L',
+              quantity: 1,
+              unit: 'L' as const,
+              price: 1980,
+              confidence: 0.93,
+              location: 'fridge' as const,
+              isSelected: true,
+            },
+            {
+              rawLine: 'ARROZ LARGO FINO 1KG',
+              name: 'Arroz largo fino 1kg',
+              quantity: 1,
+              unit: 'paquete' as const,
+              price: 2290,
+              confidence: 0.9,
+              location: 'pantry' as const,
+              isSelected: true,
+            },
+          ]
+        : []),
     ];
 
     for (const row of sampleRows) {

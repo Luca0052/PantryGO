@@ -6,10 +6,13 @@ import { OnDeviceMlKitReceiptParserAdapter } from '../../../src/infrastructure/r
 
 function buildSupabaseMock(options: {
   receiptStatus?: string;
+  storagePath?: string;
   storageDownloadBytes?: Uint8Array;
+  storageDownloadByPath?: Record<string, Uint8Array>;
 }) {
   const insertedRows: unknown[] = [];
   const receiptUpdates: Array<Record<string, unknown>> = [];
+  const downloadCalls: string[] = [];
   const invokeSpy = jest.fn();
 
   const mockClient = {
@@ -18,13 +21,19 @@ function buildSupabaseMock(options: {
     },
     storage: {
       from: () => ({
-        download: jest.fn(async () => ({
-          data: {
-            arrayBuffer: async () =>
-              (options.storageDownloadBytes ?? new Uint8Array([1, 2, 3])).buffer,
-          },
-          error: null,
-        })),
+        download: jest.fn(async (path: string) => {
+          downloadCalls.push(path);
+          const bytes =
+            options.storageDownloadByPath?.[path] ??
+            options.storageDownloadBytes ??
+            new Uint8Array([1, 2, 3]);
+          return {
+            data: {
+              arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+            },
+            error: null,
+          };
+        }),
       }),
     },
     from: (table: string) => {
@@ -37,7 +46,7 @@ function buildSupabaseMock(options: {
                   data: {
                     id: 'rcpt-1',
                     household_id: 'hh-1',
-                    storage_path: 'hh-1/rcpt-1.jpg',
+                    storage_path: options.storagePath ?? 'hh-1/rcpt-1.jpg',
                     status: options.receiptStatus ?? 'uploaded',
                   },
                   error: null,
@@ -72,7 +81,7 @@ function buildSupabaseMock(options: {
     },
   } as unknown as SupabaseClient;
 
-  return { mockClient, insertedRows, receiptUpdates, invokeSpy };
+  return { mockClient, insertedRows, receiptUpdates, downloadCalls, invokeSpy };
 }
 
 describe('OnDeviceMlKitReceiptParserAdapter', () => {
@@ -211,5 +220,97 @@ describe('OnDeviceMlKitReceiptParserAdapter', () => {
     const confirmedResult = await confirmedAdapter.processUploadedReceipt('rcpt-1', 'hh-1');
     expect(confirmedResult).toEqual({ receiptId: 'rcpt-1', status: 'confirmed' });
     expect(ocrEngine.recognizeFromBase64).toHaveBeenCalledTimes(1);
+  });
+
+  it('should_process_multiple_ordered_images_sequentially_and_deduplicate_overlap', async () => {
+    // Arrange
+    const { mockClient, insertedRows, receiptUpdates } = buildSupabaseMock({
+      storagePath: 'hh-1/rcpt-1-p1.jpg\nhh-1/rcpt-1-p2.jpg\nhh-1/rcpt-1-p3.jpg',
+    });
+    const uriCallOrder: string[] = [];
+    const observationsByUri: Record<string, OcrReceiptObservation> = {
+      'file:///p1.jpg': {
+        fullText: 'CARREFOUR\nFecha 20/07/2025\nLECHE ENT 1L   1.550,00\nARROZ GALLO 1KG   2.100,00',
+        lines: [],
+      },
+      'file:///p2.jpg': {
+        fullText: 'ARROZ GALLO 1KG   2.100,00\nACEITE NATURA 900ML   2.900,00',
+        lines: [],
+      },
+      'file:///p3.jpg': {
+        fullText: 'YERBA PLAYADITO 1KG   4.200,00\nTOTAL   10.750,00',
+        lines: [],
+      },
+    };
+    const ocrEngine: MlKitOcrEnginePort = {
+      isAvailable: () => true,
+      recognizeFromUri: jest.fn(async (uri: string) => {
+        uriCallOrder.push(uri);
+        return observationsByUri[uri]!;
+      }),
+      recognizeFromBase64: jest.fn(),
+    };
+    const adapter = new OnDeviceMlKitReceiptParserAdapter(mockClient, ocrEngine);
+
+    // Act
+    const result = await adapter.processUploadedReceipt('rcpt-1', 'hh-1', {
+      images: [
+        { localUri: 'file:///p1.jpg' },
+        { localUri: 'file:///p2.jpg' },
+        { localUri: 'file:///p3.jpg' },
+      ],
+    });
+
+    // Assert
+    expect(uriCallOrder).toEqual(['file:///p1.jpg', 'file:///p2.jpg', 'file:///p3.jpg']);
+    expect(result).toEqual({
+      receiptId: 'rcpt-1',
+      status: 'needs_review',
+      itemCount: 4,
+    });
+    expect(insertedRows).toHaveLength(4);
+    expect(receiptUpdates[receiptUpdates.length - 1]).toMatchObject({
+      status: 'needs_review',
+      merchant: 'CARREFOUR',
+      purchase_date: '2025-07-20',
+    });
+  });
+
+  it('should_download_all_parts_in_order_when_retrying_multi_photo_receipt', async () => {
+    // Arrange
+    const { mockClient, insertedRows, downloadCalls } = buildSupabaseMock({
+      receiptStatus: 'failed',
+      storagePath: 'hh-1/rcpt-1-p1.jpg\nhh-1/rcpt-1-p2.jpg',
+      storageDownloadByPath: {
+        'hh-1/rcpt-1-p1.jpg': new Uint8Array([80, 49]), // 'P1' -> 'UDE='
+        'hh-1/rcpt-1-p2.jpg': new Uint8Array([80, 50]), // 'P2' -> 'UDI='
+      },
+    });
+    const base64Order: string[] = [];
+    const ocrEngine: MlKitOcrEnginePort = {
+      isAvailable: () => true,
+      recognizeFromUri: jest.fn(),
+      recognizeFromBase64: jest.fn(async (b64: string) => {
+        base64Order.push(b64);
+        if (b64 === 'UDE=') {
+          return { fullText: 'COTO\nLECHE ENT 1L   1.500,00', lines: [] };
+        }
+        return { fullText: 'YERBA PLAYADITO 1KG   4.200,00\nTOTAL   5.700,00', lines: [] };
+      }),
+    };
+    const adapter = new OnDeviceMlKitReceiptParserAdapter(mockClient, ocrEngine);
+
+    // Act
+    const result = await adapter.processUploadedReceipt('rcpt-1', 'hh-1');
+
+    // Assert
+    expect(downloadCalls).toEqual(['hh-1/rcpt-1-p1.jpg', 'hh-1/rcpt-1-p2.jpg']);
+    expect(base64Order).toEqual(['UDE=', 'UDI=']);
+    expect(result).toEqual({
+      receiptId: 'rcpt-1',
+      status: 'needs_review',
+      itemCount: 2,
+    });
+    expect(insertedRows).toHaveLength(2);
   });
 });

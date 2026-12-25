@@ -28,6 +28,7 @@ export const ALLOWED_RECEIPT_MIME_TYPES = [
 export type AllowedReceiptMimeType = (typeof ALLOWED_RECEIPT_MIME_TYPES)[number];
 
 export const MAX_RECEIPT_FILE_SIZE_BYTES = 10 * 1024 * 1024;
+export const MAX_RECEIPT_IMAGES_PER_SCAN = 6;
 export const LOW_CONFIDENCE_THRESHOLD = 0.7;
 export const EXPIRING_SOON_DAYS = 3;
 export const SIGNED_URL_TTL_SECONDS = 300;

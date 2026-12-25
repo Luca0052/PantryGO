@@ -2,6 +2,7 @@ import {
   ALLOWED_RECEIPT_MIME_TYPES,
   LOW_CONFIDENCE_THRESHOLD,
   MAX_RECEIPT_FILE_SIZE_BYTES,
+  MAX_RECEIPT_IMAGES_PER_SCAN,
   MEASUREMENT_UNITS,
   MeasurementUnit,
   ReceiptStatus,
@@ -45,6 +46,13 @@ export interface ReceiptItem {
   readonly confirmedUnit: MeasurementUnit | null;
   readonly confirmedLocation: StorageLocation;
   readonly createdAt: string;
+}
+
+export interface ReceiptUploadImageInput {
+  readonly localUri: string;
+  readonly mimeType: string;
+  readonly fileSizeBytes: number;
+  readonly base64Data?: string | null;
 }
 
 export interface ConfirmedReceiptItemInput {
@@ -141,6 +149,40 @@ export function validateReceiptFileUpload(mimeType: string, fileSizeBytes: numbe
       'RECEIPT_FILE_TOO_LARGE',
     );
   }
+}
+
+export function validateReceiptImagesUpload(images: readonly ReceiptUploadImageInput[]): void {
+  if (images.length === 0) {
+    throw new ValidationError('Seleccioná al menos una foto del ticket.', 'EMPTY_RECEIPT_IMAGES');
+  }
+  if (images.length > MAX_RECEIPT_IMAGES_PER_SCAN) {
+    throw new ValidationError(
+      `Podés escanear hasta ${MAX_RECEIPT_IMAGES_PER_SCAN} fotos por ticket.`,
+      'TOO_MANY_RECEIPT_IMAGES',
+    );
+  }
+
+  for (const image of images) {
+    if (!image.localUri || image.localUri.trim().length === 0) {
+      throw new ValidationError('Seleccioná una foto válida del ticket.', 'EMPTY_RECEIPT_URI');
+    }
+    validateReceiptFileUpload(image.mimeType, image.fileSizeBytes);
+  }
+}
+
+export function serializeReceiptStoragePaths(paths: readonly string[]): string {
+  const cleaned = paths.map((entry) => entry.trim()).filter((entry) => entry.length > 0);
+  if (cleaned.length === 0) {
+    throw new ValidationError('No hay rutas de imágenes para guardar.', 'EMPTY_STORAGE_PATHS');
+  }
+  return cleaned.join('\n');
+}
+
+export function splitReceiptStoragePaths(storagePath: string): readonly string[] {
+  return storagePath
+    .split(/\r?\n/)
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
 }
 
 export function normalizeMeasurementUnit(rawUnit: string | null): MeasurementUnit | null {

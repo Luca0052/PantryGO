@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Receipt } from '../../../domain/entities/Receipt';
+import { Receipt, splitReceiptStoragePaths } from '../../../domain/entities/Receipt';
 import {
   EditableReceiptLineState,
   ReceiptReviewLineCard,
@@ -145,6 +145,7 @@ export default function ReceiptReviewScreen(): React.JSX.Element {
 
   const reviewCount = lines.filter((line) => line.needsReview).length;
   const selectedCount = lines.filter((line) => line.isSelected).length;
+  const photoCount = receipt ? splitReceiptStoragePaths(receipt.storagePath).length : 1;
 
   return (
     <ScrollView
@@ -160,10 +161,11 @@ export default function ReceiptReviewScreen(): React.JSX.Element {
         },
       ]}
     >
-      {receipt?.merchant ? (
+      {receipt?.merchant || photoCount > 1 ? (
         <Text style={styles.meta}>
-          Comercio: {receipt.merchant}
-          {receipt.purchaseDate ? ` · ${receipt.purchaseDate}` : ''}
+          {receipt?.merchant ? `Comercio: ${receipt.merchant}` : 'Ticket largo'}
+          {receipt?.purchaseDate ? ` · ${receipt.purchaseDate}` : ''}
+          {photoCount > 1 ? ` · Unificado de ${photoCount} fotos` : ''}
         </Text>
       ) : null}
 

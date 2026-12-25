@@ -3,6 +3,7 @@ import { ConfirmReceiptUseCase } from '../../../src/application/use-cases/receip
 import { DiscardOrDeleteReceiptUseCase } from '../../../src/application/use-cases/receipts/DiscardOrDeleteReceiptUseCase';
 import { GetReceiptReviewUseCase } from '../../../src/application/use-cases/receipts/GetReceiptReviewUseCase';
 import { UploadAndProcessReceiptUseCase } from '../../../src/application/use-cases/receipts/UploadAndProcessReceiptUseCase';
+import { splitReceiptStoragePaths } from '../../../src/domain/entities/Receipt';
 import { ForbiddenError } from '../../../src/domain/errors/AppError';
 import {
   FakeAuthPort,
@@ -237,5 +238,71 @@ describe('Receipt use cases', () => {
     expect(updatedLeche?.isCompleted).toBe(true);
     expect(updatedLeche?.addedToInventory).toBe(true);
     expect(updatedYerba?.isCompleted).toBe(false);
+  });
+
+  it('should_upload_ordered_multi_photo_receipt_sign_first_part_and_delete_all_parts', async () => {
+    // Arrange
+    const { uploadAndProcess, getReview, discardOrDelete, receiptStorage, receiptRepo } = setup();
+
+    // Act
+    const processed = await uploadAndProcess.execute({
+      householdId: 'hh-1',
+      images: [
+        { localUri: 'file:///tmp/p1.jpg', mimeType: 'image/jpeg', fileSizeBytes: 150_000 },
+        { localUri: 'file:///tmp/p2.jpg', mimeType: 'image/jpeg', fileSizeBytes: 160_000 },
+        { localUri: 'file:///tmp/p3.jpg', mimeType: 'image/png', fileSizeBytes: 170_000 },
+      ],
+      idempotencyKey: 'multi-upload-1',
+    });
+
+    const storedParts = splitReceiptStoragePaths(processed.storagePath);
+    const review = await getReview.getForReview('hh-1', processed.id);
+
+    // Assert upload & signed view URL
+    expect(storedParts).toHaveLength(3);
+    expect(storedParts[0]).toContain('-p1.jpg');
+    expect(storedParts[1]).toContain('-p2.jpg');
+    expect(storedParts[2]).toContain('-p3.jpg');
+    for (const partPath of storedParts) {
+      expect(receiptStorage.storedPaths.has(partPath)).toBe(true);
+    }
+    expect(review.signedImageUrl).toContain('-p1.jpg');
+
+    // Act: permanent delete must clean up all 3 parts
+    await discardOrDelete.deletePermanently('hh-1', processed.id);
+
+    // Assert cleanup
+    for (const partPath of storedParts) {
+      expect(receiptStorage.storedPaths.has(partPath)).toBe(false);
+    }
+    expect(receiptRepo.receipts).toHaveLength(0);
+  });
+
+  it('should_rollback_uploaded_parts_when_mid_batch_upload_fails', async () => {
+    // Arrange
+    const { uploadAndProcess, receiptStorage, receiptRepo } = setup();
+    const originalUpload = receiptStorage.uploadPrivateImage.bind(receiptStorage);
+    let uploadAttempt = 0;
+    receiptStorage.uploadPrivateImage = async (input) => {
+      uploadAttempt += 1;
+      if (uploadAttempt === 2) {
+        throw new Error('STORAGE_TEMP_FAILURE');
+      }
+      return originalUpload(input);
+    };
+
+    // Act & Assert
+    await expect(
+      uploadAndProcess.execute({
+        householdId: 'hh-1',
+        images: [
+          { localUri: 'file:///tmp/p1.jpg', mimeType: 'image/jpeg', fileSizeBytes: 150_000 },
+          { localUri: 'file:///tmp/p2.jpg', mimeType: 'image/jpeg', fileSizeBytes: 160_000 },
+        ],
+      }),
+    ).rejects.toThrow('STORAGE_TEMP_FAILURE');
+
+    expect(receiptStorage.storedPaths.size).toBe(0);
+    expect(receiptRepo.receipts).toHaveLength(0);
   });
 });

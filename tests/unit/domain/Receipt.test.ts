@@ -3,14 +3,20 @@ import {
   canTransitionReceiptStatus,
   doesReceiptItemNeedReview,
   normalizeMeasurementUnit,
+  serializeReceiptStoragePaths,
+  splitReceiptStoragePaths,
   validateConfirmedReceiptItems,
   validateReceiptFileUpload,
+  validateReceiptImagesUpload,
 } from '../../../src/domain/entities/Receipt';
 import {
   InvalidStateTransitionError,
   ValidationError,
 } from '../../../src/domain/errors/AppError';
-import { MAX_RECEIPT_FILE_SIZE_BYTES } from '../../../src/domain/constants/pantryConstants';
+import {
+  MAX_RECEIPT_FILE_SIZE_BYTES,
+  MAX_RECEIPT_IMAGES_PER_SCAN,
+} from '../../../src/domain/constants/pantryConstants';
 
 describe('Receipt domain rules', () => {
   it('should_accept_valid_jpeg_under_max_size', () => {
@@ -70,5 +76,68 @@ describe('Receipt domain rules', () => {
 
     // Act & Assert
     expect(() => validateConfirmedReceiptItems(items)).toThrow(ValidationError);
+  });
+
+  it('should_validate_multi_photo_receipt_batches_and_enforce_limit', () => {
+    // Arrange
+    const validImage = {
+      localUri: 'file:///tmp/part.jpg',
+      mimeType: 'image/jpeg',
+      fileSizeBytes: 200_000,
+    };
+
+    // Act & Assert
+    expect(() => validateReceiptImagesUpload([])).toThrow(ValidationError);
+    expect(() =>
+      validateReceiptImagesUpload(
+        Array.from({ length: MAX_RECEIPT_IMAGES_PER_SCAN + 1 }, () => validImage),
+      ),
+    ).toThrow(ValidationError);
+    expect(() =>
+      validateReceiptImagesUpload([
+        validImage,
+        {
+          localUri: 'file:///tmp/bad.pdf',
+          mimeType: 'application/pdf',
+          fileSizeBytes: 100_000,
+        },
+      ]),
+    ).toThrow(ValidationError);
+    expect(() =>
+      validateReceiptImagesUpload([
+        validImage,
+        {
+          localUri: 'file:///tmp/huge.jpg',
+          mimeType: 'image/jpeg',
+          fileSizeBytes: MAX_RECEIPT_FILE_SIZE_BYTES + 1,
+        },
+      ]),
+    ).toThrow(ValidationError);
+    expect(() =>
+      validateReceiptImagesUpload(
+        Array.from({ length: MAX_RECEIPT_IMAGES_PER_SCAN }, () => validImage),
+      ),
+    ).not.toThrow();
+  });
+
+  it('should_serialize_and_split_single_and_multi_photo_storage_paths_in_order', () => {
+    // Arrange & Act
+    const singleSerialized = serializeReceiptStoragePaths(['hh-1/rcpt-1.jpg']);
+    const multiSerialized = serializeReceiptStoragePaths([
+      'hh-1/rcpt-2-p1.jpg',
+      'hh-1/rcpt-2-p2.jpg',
+      'hh-1/rcpt-2-p3.jpg',
+    ]);
+
+    // Assert
+    expect(singleSerialized).toBe('hh-1/rcpt-1.jpg');
+    expect(splitReceiptStoragePaths(singleSerialized)).toEqual(['hh-1/rcpt-1.jpg']);
+    expect(multiSerialized).toBe('hh-1/rcpt-2-p1.jpg\nhh-1/rcpt-2-p2.jpg\nhh-1/rcpt-2-p3.jpg');
+    expect(splitReceiptStoragePaths(multiSerialized)).toEqual([
+      'hh-1/rcpt-2-p1.jpg',
+      'hh-1/rcpt-2-p2.jpg',
+      'hh-1/rcpt-2-p3.jpg',
+    ]);
+    expect(() => serializeReceiptStoragePaths([])).toThrow(ValidationError);
   });
 });

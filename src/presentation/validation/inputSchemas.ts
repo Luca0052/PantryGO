@@ -7,6 +7,7 @@ import {
   MAX_ITEM_NAME_LENGTH,
   MAX_NOTES_LENGTH,
   MAX_RECEIPT_FILE_SIZE_BYTES,
+  MAX_RECEIPT_IMAGES_PER_SCAN,
   MAX_REMINDER_DAYS_BEFORE,
   MEASUREMENT_UNITS,
   MIN_INVITE_CODE_LENGTH,
@@ -189,6 +190,14 @@ export const receiptCaptureSchema = z.object({
     .positive('El archivo está vacío.')
     .max(MAX_RECEIPT_FILE_SIZE_BYTES, 'La imagen supera el máximo de 10 MB.'),
 });
+
+export const multiReceiptCaptureSchema = z
+  .array(receiptCaptureSchema)
+  .min(1, 'Seleccioná o tomá al menos una foto del ticket.')
+  .max(
+    MAX_RECEIPT_IMAGES_PER_SCAN,
+    `Podés cargar hasta ${MAX_RECEIPT_IMAGES_PER_SCAN} fotos por ticket.`,
+  );
 
 export const reminderPreferencesFormSchema = z.object({
   enabled: z.boolean(),

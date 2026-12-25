@@ -1,4 +1,5 @@
 import { SupabaseClient } from '@supabase/supabase-js';
+import { splitReceiptStoragePaths } from '../../domain/entities/Receipt';
 import { InfrastructureError } from '../../domain/errors/AppError';
 import {
   ReceiptStoragePort,
@@ -130,9 +131,10 @@ export class SupabaseReceiptStorageAdapter implements ReceiptStoragePort {
   }
 
   async createSignedViewUrl(storagePath: string, expiresInSeconds: number): Promise<string> {
+    const primaryPath = splitReceiptStoragePaths(storagePath)[0] ?? storagePath;
     const { data, error } = await this.supabase.storage
       .from(RECEIPT_BUCKET_NAME)
-      .createSignedUrl(storagePath, expiresInSeconds);
+      .createSignedUrl(primaryPath, expiresInSeconds);
 
     if (error || !data?.signedUrl) {
       throw new InfrastructureError(
@@ -146,9 +148,14 @@ export class SupabaseReceiptStorageAdapter implements ReceiptStoragePort {
   }
 
   async deleteImage(storagePath: string): Promise<void> {
+    const paths = splitReceiptStoragePaths(storagePath);
+    if (paths.length === 0) {
+      return;
+    }
+
     const { error } = await this.supabase.storage
       .from(RECEIPT_BUCKET_NAME)
-      .remove([storagePath]);
+      .remove([...paths]);
 
     if (error) {
       throw new InfrastructureError(

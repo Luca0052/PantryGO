@@ -1892,9 +1892,267 @@ export function parseArgentineReceiptFromOcr(
   observation: OcrReceiptObservation,
 ): LocalParsedReceipt {
   const stitched = stitchHorizontalRows(observation);
+  return parseArgentineReceiptFromStitchedRows(stitched);
+}
+
+const MAX_MULTI_PHOTO_SEAM_WINDOW = 12;
+
+function normalizeSeamRowText(text: string): string {
+  return normalizeProductName(text)
+    .replace(/([.,])\s*([0-9oO]{2})/g, (_, sep: string, dec: string) => {
+      return `${sep}${dec.replace(/[oO]/g, '0')}`;
+    })
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function extractSeamRowPrice(text: string): number | null {
+  const trailing = TRAILING_PRICE_REGEX.exec(text);
+  if (trailing?.[1]) {
+    return parseArgentinePrice(trailing[1]);
+  }
+  const standalone = STANDALONE_PRICE_ONLY_REGEX.exec(text);
+  if (standalone?.[1]) {
+    return parseArgentinePrice(standalone[1]);
+  }
+  return null;
+}
+
+function computeBigramDice(a: string, b: string): number {
+  const compactA = a.replace(/\s+/g, '');
+  const compactB = b.replace(/\s+/g, '');
+  if (compactA.length < 2 || compactB.length < 2) {
+    return compactA === compactB ? 1 : 0;
+  }
+  const bigramsA = new Map<string, number>();
+  for (let i = 0; i < compactA.length - 1; i += 1) {
+    const gram = compactA.slice(i, i + 2);
+    bigramsA.set(gram, (bigramsA.get(gram) ?? 0) + 1);
+  }
+  let overlap = 0;
+  for (let i = 0; i < compactB.length - 1; i += 1) {
+    const gram = compactB.slice(i, i + 2);
+    const remaining = bigramsA.get(gram) ?? 0;
+    if (remaining > 0) {
+      overlap += 1;
+      bigramsA.set(gram, remaining - 1);
+    }
+  }
+  return (2 * overlap) / (compactA.length - 1 + (compactB.length - 1));
+}
+
+function areSeamRowsEquivalent(
+  rowA: StitchedReceiptRow,
+  rowB: StitchedReceiptRow,
+  allowEdgeTruncation: boolean,
+): boolean {
+  const priceA = extractSeamRowPrice(rowA.text);
+  const priceB = extractSeamRowPrice(rowB.text);
+  if (
+    priceA !== null &&
+    priceB !== null &&
+    Math.abs(priceA - priceB) > Math.max(1, Math.min(priceA, priceB) * 0.02)
+  ) {
+    return false;
+  }
+
+  const normA = normalizeSeamRowText(rowA.text);
+  const normB = normalizeSeamRowText(rowB.text);
+  if (normA.length < 3 || normB.length < 3) {
+    return false;
+  }
+  if (normA === normB) {
+    return true;
+  }
+  if (computeBigramDice(normA, normB) >= 0.8) {
+    return true;
+  }
+
+  if (allowEdgeTruncation) {
+    const shorter = normA.length <= normB.length ? normA : normB;
+    const longer = normA.length <= normB.length ? normB : normA;
+    const digitCount = (shorter.match(/\d/g) ?? []).length;
+    if (shorter.length >= 8 && (countLetters(shorter) >= 4 || digitCount >= 8) && longer.includes(shorter)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function pickBetterSeamRow(a: StitchedReceiptRow, b: StitchedReceiptRow): StitchedReceiptRow {
+  const priceA = extractSeamRowPrice(a.text);
+  const priceB = extractSeamRowPrice(b.text);
+  if (priceA !== null && priceB === null) {
+    return a;
+  }
+  if (priceB !== null && priceA === null) {
+    return b;
+  }
+  const confA = a.confidence ?? 0;
+  const confB = b.confidence ?? 0;
+  if (confB > confA + 0.05) {
+    return b;
+  }
+  if (confA > confB + 0.05) {
+    return a;
+  }
+  return b.text.trim().length >= a.text.trim().length ? b : a;
+}
+
+function trimEdgeSeparatorRows(rows: readonly StitchedReceiptRow[]): readonly StitchedReceiptRow[] {
+  let start = 0;
+  let end = rows.length;
+  while (start < end && isSeparatorOrEmpty(rows[start]!.text)) {
+    start += 1;
+  }
+  while (end > start && isSeparatorOrEmpty(rows[end - 1]!.text)) {
+    end -= 1;
+  }
+  return rows.slice(start, end);
+}
+
+function mergeTwoPhotoRowStreams(
+  prevRows: readonly StitchedReceiptRow[],
+  nextRows: readonly StitchedReceiptRow[],
+): readonly StitchedReceiptRow[] {
+  if (prevRows.length === 0) return nextRows;
+  if (nextRows.length === 0) return prevRows;
+
+  const offsets: ReadonlyArray<readonly [number, number]> = [
+    [0, 0],
+    [1, 0],
+    [0, 1],
+    [1, 1],
+  ];
+
+  let bestMatch: {
+    readonly dropTail: number;
+    readonly dropHead: number;
+    readonly overlapLen: number;
+    readonly matchedCount: number;
+  } | null = null;
+
+  for (const [dropTail, dropHead] of offsets) {
+    const maxK = Math.min(
+      MAX_MULTI_PHOTO_SEAM_WINDOW,
+      prevRows.length - dropTail,
+      nextRows.length - dropHead,
+    );
+    const minK = dropTail === 0 && dropHead === 0 ? 1 : 2;
+    for (let k = maxK; k >= minK; k -= 1) {
+      let matchedCount = 0;
+      const flags: boolean[] = [];
+      for (let j = 0; j < k; j += 1) {
+        const rowA = prevRows[prevRows.length - dropTail - k + j]!;
+        const rowB = nextRows[dropHead + j]!;
+        const allowEdge = j === 0 || j === k - 1;
+        const eq = areSeamRowsEquivalent(rowA, rowB, allowEdge);
+        flags.push(eq);
+        if (eq) matchedCount += 1;
+      }
+
+      if (k === 1) {
+        if (matchedCount !== 1) continue;
+        const rowA = prevRows[prevRows.length - 1]!;
+        const rowB = nextRows[0]!;
+        const normA = normalizeSeamRowText(rowA.text);
+        const normB = normalizeSeamRowText(rowB.text);
+        if (
+          Math.min(normA.length, normB.length) < 6 ||
+          SECTION_CATEGORY_HEADERS.has(normA) ||
+          SECTION_CATEGORY_HEADERS.has(normB)
+        ) {
+          continue;
+        }
+      } else {
+        const required = Math.max(2, Math.ceil(k * 0.75));
+        const hasStartAnchor = Boolean(flags[0] || flags[1]);
+        const hasEndAnchor = Boolean(flags[k - 1] || flags[k - 2]);
+        if (matchedCount < required || !hasStartAnchor || !hasEndAnchor) {
+          continue;
+        }
+      }
+
+      if (
+        bestMatch === null ||
+        matchedCount > bestMatch.matchedCount ||
+        (matchedCount === bestMatch.matchedCount &&
+          dropTail + dropHead < bestMatch.dropTail + bestMatch.dropHead)
+      ) {
+        bestMatch = { dropTail, dropHead, overlapLen: k, matchedCount };
+      }
+      break;
+    }
+  }
+
+  if (!bestMatch) {
+    return [...prevRows, ...nextRows];
+  }
+
+  const { dropTail, dropHead, overlapLen } = bestMatch;
+  const prefix = prevRows.slice(0, prevRows.length - dropTail - overlapLen);
+  const seam: StitchedReceiptRow[] = [];
+  for (let j = 0; j < overlapLen; j += 1) {
+    const rowA = prevRows[prevRows.length - dropTail - overlapLen + j]!;
+    const rowB = nextRows[dropHead + j]!;
+    seam.push(pickBetterSeamRow(rowA, rowB));
+  }
+  const suffix = nextRows.slice(dropHead + overlapLen);
+  return [...prefix, ...seam, ...suffix];
+}
+
+export function mergeMultiPhotoStitchedRows(
+  photoRowsList: ReadonlyArray<readonly StitchedReceiptRow[]>,
+): readonly StitchedReceiptRow[] {
+  const nonEmpty = photoRowsList
+    .map(trimEdgeSeparatorRows)
+    .filter((rows) => rows.length > 0);
+  if (nonEmpty.length === 0) {
+    return [];
+  }
+  let merged: readonly StitchedReceiptRow[] = nonEmpty[0]!;
+  for (let idx = 1; idx < nonEmpty.length; idx += 1) {
+    merged = mergeTwoPhotoRowStreams(merged, nonEmpty[idx]!);
+  }
+  return merged;
+}
+
+export function parseArgentineReceiptFromMultiOcr(
+  observations: readonly OcrReceiptObservation[],
+): LocalParsedReceipt {
+  if (observations.length === 0) {
+    return {
+      merchant: null,
+      purchaseDate: null,
+      rawText: '',
+      stitchedRows: [],
+      items: [],
+    };
+  }
+  if (observations.length === 1) {
+    return parseArgentineReceiptFromOcr(observations[0]!);
+  }
+
+  const perPhotoRows = observations.map((obs) => stitchHorizontalRows(obs));
+  const mergedRows = mergeMultiPhotoStitchedRows(perPhotoRows);
+  return parseArgentineReceiptFromStitchedRows(mergedRows);
+}
+
+function parseArgentineReceiptFromStitchedRows(
+  stitched: readonly StitchedReceiptRow[],
+): LocalParsedReceipt {
   const merchant = extractMerchant(stitched);
   const purchaseDate = extractPurchaseDate(stitched);
   const detectedReceiptTotal = extractReceiptExpectedSubtotal(stitched);
+
+  let lastAfipHeaderRowIndex = -1;
+  for (let i = 0; i < stitched.length; i += 1) {
+    if (AFIP_TABLE_HEADER_REGEX.test(stitched[i]!.text.trim())) {
+      lastAfipHeaderRowIndex = i;
+    }
+  }
 
   const trackedItems: TrackedParsedItem[] = [];
   let pendingQuantity: StandaloneQuantityInfo | null = null;
@@ -1915,7 +2173,8 @@ export function parseArgentineReceiptFromOcr(
   let lastItemNeedsPriceRecovery = false;
   let sawAfipTable = false;
 
-  for (const row of stitched) {
+  for (let rowIndex = 0; rowIndex < stitched.length; rowIndex += 1) {
+    const row = stitched[rowIndex]!;
     const rawText = row.text.trim();
     if (!rawText || isSeparatorOrEmpty(rawText)) {
       pendingDescription = null;
@@ -1954,7 +2213,7 @@ export function parseArgentineReceiptFromOcr(
       if (AFIP_TABLE_FOOTER_REGEX.test(normalized) || FOOTER_CUTOFF_REGEX.test(normalized)) {
         inAfipTable = false;
         lastAfipItemIndex = null;
-        if (trackedItems.length > 0) {
+        if (trackedItems.length > 0 && rowIndex >= lastAfipHeaderRowIndex) {
           break;
         }
         continue;
@@ -1994,7 +2253,7 @@ export function parseArgentineReceiptFromOcr(
       continue;
     }
 
-    if (trackedItems.length > 0 && FOOTER_CUTOFF_REGEX.test(normalized)) {
+    if (trackedItems.length > 0 && FOOTER_CUTOFF_REGEX.test(normalized) && rowIndex >= lastAfipHeaderRowIndex) {
       break;
     }
 

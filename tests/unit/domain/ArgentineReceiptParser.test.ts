@@ -1,5 +1,6 @@
 import {
   OcrReceiptObservation,
+  parseArgentineReceiptFromMultiOcr,
   parseArgentineReceiptFromOcr,
   stitchHorizontalRows,
 } from '../../../src/domain/services/ArgentineReceiptParser';
@@ -1234,6 +1235,144 @@ describe('ArgentineReceiptParser', () => {
       name: 'Capacitación mensual',
       quantity: 1,
       price: 1096340,
+    });
+  });
+
+  it('should_merge_ordered_multi_photo_supermarket_receipt_deduplicating_overlaps_healing_clipped_edges_and_stitching_split_items', () => {
+    // Arrange: 3 ordered photos (top -> middle -> bottom) of a long supermarket ticket
+    const photo1: OcrReceiptObservation = {
+      fullText: [
+        'CARREFOUR',
+        'CUIT 30-68731043-4',
+        'Fecha 15/06/2025',
+        'LECHE ENT SERENISIMA 1L   1.550,00',
+        'ARROZ GALLO ORO 1KG   2.100,00',
+        'FIDEOS MATARAZZO 500G',
+      ].join('\n'),
+      lines: [],
+    };
+    const photo2: OcrReceiptObservation = {
+      fullText: [
+        'ARROZ GALLO ORO 1KG   2.100,00',
+        'FIDEOS MATARAZZO 500G   1.850,00',
+        'ACEITE NATURA 900ML   2.900,00',
+        '2,0000 x 1.250,0000',
+      ].join('\n'),
+      lines: [],
+    };
+    const photo3: OcrReceiptObservation = {
+      fullText: [
+        'YERBA PLAYADITO 500G   2.500,00',
+        'PAN LACTAL BIMBO   1.200,00',
+        'TOTAL   12.100,00',
+      ].join('\n'),
+      lines: [],
+    };
+
+    // Act
+    const parsed = parseArgentineReceiptFromMultiOcr([photo1, photo2, photo3]);
+
+    // Assert
+    expect(parsed.merchant).toBe('CARREFOUR');
+    expect(parsed.purchaseDate).toBe('2025-06-15');
+    expect(parsed.items).toHaveLength(6);
+    expect(parsed.items[0]).toMatchObject({
+      name: 'Leche entera serenisima 1L',
+      quantity: 1,
+      price: 1550,
+    });
+    expect(parsed.items[1]).toMatchObject({
+      name: 'Arroz gallo oro 1kg',
+      quantity: 1,
+      price: 2100,
+    });
+    expect(parsed.items[2]).toMatchObject({
+      name: 'Fideos matarazzo 500g',
+      quantity: 1,
+      price: 1850,
+    });
+    expect(parsed.items[3]).toMatchObject({
+      name: 'Aceite Natura 900ml',
+      quantity: 1,
+      price: 2900,
+    });
+    expect(parsed.items[4]).toMatchObject({
+      name: 'Yerba Playadito 500g',
+      quantity: 2,
+      unit: 'unidad',
+      price: 2500,
+    });
+    expect(parsed.items[5]).toMatchObject({
+      name: 'Pan lactal Bimbo',
+      quantity: 1,
+      price: 1200,
+    });
+
+    const totalSum =
+      Math.round(parsed.items.reduce((acc, item) => acc + (item.price ?? 0), 0) * 100) / 100;
+    expect(totalSum).toBe(12100);
+  });
+
+  it('should_parse_multi_page_afip_electronic_invoice_with_repeated_table_header_on_page_2', () => {
+    // Arrange: 2-page AFIP Factura A where page 2 repeats the column header
+    const page1: OcrReceiptObservation = {
+      fullText: [
+        'Factura A  Distribuidora Sur S.A.',
+        'Codigo: 001  Fecha: 12/08/2025',
+        'Emisor',
+        'Razon Social: Distribuidora Sur S.A.',
+        'CUIT: 30712345678',
+        'Receptor',
+        'Razon Social: Almacen Central S.R.L.',
+        'Codigo  Descripcion  Cantidad  U. Medida  Precio Unit. (ARS)  % Bonif  Imp. Bonif. (ARS)  Subtotal (ARS)',
+        'ALM-001  Aceite de oliva extra virgen 1L  4  unidades  12.500,00  0%  0,00  50.000,00',
+        'ALM-002  Harina de trigo 000 x 25kg  2  unidades  25.000,00  0%  0,00  50.000,00',
+        'Importes',
+        'Subtotal  100.000,00',
+      ].join('\n'),
+      lines: [],
+    };
+    const page2: OcrReceiptObservation = {
+      fullText: [
+        'Factura A  Distribuidora Sur S.A.',
+        'Codigo  Descripcion  Cantidad  U. Medida  Precio Unit. (ARS)  % Bonif  Imp. Bonif. (ARS)  Subtotal (ARS)',
+        'ALM-003  Yerba mate tradicional 1kg  10  unidades  4.500,00  0%  0,00  45.000,00',
+        'ALM-004  Leche larga vida entera 1L  12  unidades  1.500,00  0%  0,00  18.000,00',
+        'Importes',
+        'Importe Neto ($)  163.000,00',
+        'IVA ($)  34.230,00',
+        'Total ($)  197.230,00',
+        'CAE: 75321987654321',
+      ].join('\n'),
+      lines: [],
+    };
+
+    // Act
+    const parsed = parseArgentineReceiptFromMultiOcr([page1, page2]);
+
+    // Assert
+    expect(parsed.merchant).toBe('Distribuidora Sur S.A.');
+    expect(parsed.purchaseDate).toBe('2025-08-12');
+    expect(parsed.items).toHaveLength(4);
+    expect(parsed.items[0]).toMatchObject({
+      name: 'Aceite de oliva extra virgen 1L',
+      quantity: 4,
+      price: 50000,
+    });
+    expect(parsed.items[1]).toMatchObject({
+      name: 'Harina de trigo 000 x 25kg',
+      quantity: 2,
+      price: 50000,
+    });
+    expect(parsed.items[2]).toMatchObject({
+      name: 'Yerba mate tradicional 1kg',
+      quantity: 10,
+      price: 45000,
+    });
+    expect(parsed.items[3]).toMatchObject({
+      name: 'Leche larga vida entera 1L',
+      quantity: 12,
+      price: 18000,
     });
   });
 });

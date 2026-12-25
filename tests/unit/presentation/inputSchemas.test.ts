@@ -1,7 +1,11 @@
-import { MAX_RECEIPT_FILE_SIZE_BYTES } from '../../../src/domain/constants/pantryConstants';
+import {
+  MAX_RECEIPT_FILE_SIZE_BYTES,
+  MAX_RECEIPT_IMAGES_PER_SCAN,
+} from '../../../src/domain/constants/pantryConstants';
 import { ValidationError } from '../../../src/domain/errors/AppError';
 import {
   inventoryFormSchema,
+  multiReceiptCaptureSchema,
   parsePresentationInput,
   receiptCaptureSchema,
   signUpInputSchema,
@@ -63,5 +67,31 @@ describe('Presentation input validation schemas', () => {
     expect(parsed.email).toBe('user@example.com');
     expect(parsed.displayName).toBeNull();
     expect(parsed.householdName).toBe('Mi hogar');
+  });
+
+  it('should_validate_multi_receipt_capture_batch_limits', () => {
+    // Arrange
+    const validPhoto = {
+      localUri: 'file:///receipt-part.jpg',
+      mimeType: 'image/jpeg',
+      fileSizeBytes: 50_000,
+    };
+
+    // Act & Assert
+    expect(parsePresentationInput(multiReceiptCaptureSchema, [validPhoto])).toHaveLength(1);
+    expect(
+      parsePresentationInput(
+        multiReceiptCaptureSchema,
+        Array.from({ length: MAX_RECEIPT_IMAGES_PER_SCAN }, () => validPhoto),
+      ),
+    ).toHaveLength(MAX_RECEIPT_IMAGES_PER_SCAN);
+
+    expect(() => parsePresentationInput(multiReceiptCaptureSchema, [])).toThrow(ValidationError);
+    expect(() =>
+      parsePresentationInput(
+        multiReceiptCaptureSchema,
+        Array.from({ length: MAX_RECEIPT_IMAGES_PER_SCAN + 1 }, () => validPhoto),
+      ),
+    ).toThrow(ValidationError);
   });
 });

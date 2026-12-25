@@ -1,5 +1,8 @@
 import { SupabaseClient } from '@supabase/supabase-js';
-import { doesReceiptItemNeedReview } from '../../domain/entities/Receipt';
+import {
+  doesReceiptItemNeedReview,
+  splitReceiptStoragePaths,
+} from '../../domain/entities/Receipt';
 import { ExternalServiceError, NotFoundError } from '../../domain/errors/AppError';
 import {
   ProductBarcodeCatalogEntry,
@@ -12,7 +15,7 @@ import {
 } from '../../domain/ports/ReceiptParserPort';
 import {
   OcrReceiptObservation,
-  parseArgentineReceiptFromOcr,
+  parseArgentineReceiptFromMultiOcr,
 } from '../../domain/services/ArgentineReceiptParser';
 import { MlKitOcrEnginePort, NativeMlKitOcrEngine } from '../ocr/NativeMlKitOcrEngine';
 import { mapSupabaseError } from '../supabase/mappers';
@@ -104,8 +107,8 @@ export class OnDeviceMlKitReceiptParserAdapter implements ReceiptParserPort {
       .eq('id', receiptId)
       .eq('household_id', householdId);
 
-    const observation = await this.extractObservation(receipt.storage_path, options);
-    const parsed = parseArgentineReceiptFromOcr(observation);
+    const observations = await this.extractObservations(receipt.storage_path, options);
+    const parsed = parseArgentineReceiptFromMultiOcr(observations);
 
     if (parsed.items.length === 0) {
       throw new ExternalServiceError(
@@ -205,12 +208,47 @@ export class OnDeviceMlKitReceiptParserAdapter implements ReceiptParserPort {
     };
   }
 
-  private async extractObservation(
+  private async extractObservations(
     storagePath: string,
     options?: ProcessUploadedReceiptOptions,
+  ): Promise<readonly OcrReceiptObservation[]> {
+    const storedPaths = splitReceiptStoragePaths(storagePath);
+
+    if (options?.images && options.images.length > 0) {
+      const observations: OcrReceiptObservation[] = [];
+      for (let idx = 0; idx < options.images.length; idx += 1) {
+        const source = options.images[idx]!;
+        const fallbackPath = storedPaths[idx] ?? storedPaths[0] ?? storagePath;
+        observations.push(
+          await this.recognizeSingleImage(fallbackPath, source.localUri, source.base64Data),
+        );
+      }
+      return observations;
+    }
+
+    if (options?.localUri?.trim() || options?.base64Data?.trim()) {
+      const primaryPath = storedPaths[0] ?? storagePath;
+      return [
+        await this.recognizeSingleImage(primaryPath, options.localUri, options.base64Data),
+      ];
+    }
+
+    // Retry flow from review screen: download and read all stored receipt parts in exact 1..N order
+    const pathsToRead = storedPaths.length > 0 ? storedPaths : [storagePath];
+    const observations: OcrReceiptObservation[] = [];
+    for (const path of pathsToRead) {
+      observations.push(await this.recognizeFromStoragePath(path));
+    }
+    return observations;
+  }
+
+  private async recognizeSingleImage(
+    storagePath: string,
+    rawLocalUri?: string | null,
+    rawBase64Data?: string | null,
   ): Promise<OcrReceiptObservation> {
-    const localUri = options?.localUri?.trim() || null;
-    const base64Data = options?.base64Data?.trim() || null;
+    const localUri = rawLocalUri?.trim() || null;
+    const base64Data = rawBase64Data?.trim() || null;
 
     if (localUri && !localUri.startsWith('data:')) {
       try {
@@ -231,7 +269,10 @@ export class OnDeviceMlKitReceiptParserAdapter implements ReceiptParserPort {
       return this.ocrEngine.recognizeFromBase64(localUri);
     }
 
-    // Retry flow from review screen: fetch image bytes from private household storage
+    return this.recognizeFromStoragePath(storagePath);
+  }
+
+  private async recognizeFromStoragePath(storagePath: string): Promise<OcrReceiptObservation> {
     const { data: fileBlob, error: downloadError } = await this.supabase.storage
       .from(RECEIPT_BUCKET_NAME)
       .download(storagePath);
