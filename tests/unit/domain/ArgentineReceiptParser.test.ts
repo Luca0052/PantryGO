@@ -372,20 +372,25 @@ describe('ArgentineReceiptParser', () => {
     // Act
     const parsed = parseArgentineReceiptFromOcr({ fullText: cotoGroceryTicket, lines: [] });
 
-    // Assert: recovers all 8 products and rejects all discounts, subtotals, and post-TOTAL offer lines
+    // Assert: recovers all 8 products with cleaned names and canonical 13-digit EANs, rejecting promos & subtotals
     expect(parsed.items).toHaveLength(8);
     expect(parsed.items.map((item) => item.name)).toEqual([
-      'Sopa nissinrame n carne 85g',
+      'Sopa Nissin ramen carne 85g',
       'Morixe',
-      'Sal fina Celusal corredizapaq 500g',
-      'Galletitas crackers clasicamazzei 330g',
-      'Polentamorixe 500g',
-      'Harina pan casero purezacon levadura 1kg',
-      "Ketchupd 'fiesta 220g",
+      'Sal fina Celusal corrediza 500g',
+      'Galletitas crackers clásica Mazzei 330g',
+      'Polenta Morixe 500g',
+      'Harina pan casero Pureza con levadura 1kg',
+      "Ketchup d'fiesta 220g",
       'Union ganadera',
     ]);
+    expect(parsed.items[0]).toMatchObject({ barcode: '7891079012215', unit: 'paquete' });
     expect(parsed.items[1]).toMatchObject({ quantity: 6, unit: 'unidad', price: 5700 });
-    expect(parsed.items[2]).toMatchObject({ price: 1325, unit: 'paquete' });
+    expect(parsed.items[2]).toMatchObject({
+      price: 1325,
+      unit: 'paquete',
+      barcode: '7790072001014',
+    });
     expect(parsed.items[3]).toMatchObject({ price: 1999.99, unit: 'paquete' });
     expect(parsed.items[5]).toMatchObject({ price: 1106, unit: 'paquete' });
     expect(parsed.items[6]).toMatchObject({ price: 1131 });
@@ -1080,6 +1085,155 @@ describe('ArgentineReceiptParser', () => {
       name: 'Antibiótico de amplio espectro',
       quantity: 1,
       price: 201552.75,
+    });
+  });
+
+  it('should_recover_tilted_coto_shifted_discounts_and_promo_prices_plus_faded_decimal_and_postline_ean', () => {
+    // Arrange Case 1: Tilted Coto where "-1425,00" drifted onto MED.PATY.EXP. and positive prices drifted onto MERCADO PAGO rows
+    const tiltedCoto = [
+      'SOPA NISSINRAME N CARNE PAQ 85 GM',
+      '0000210922 07891079012215',
+      'MERCADO PAGO 25  3931,20',
+      '6,000 x 950,00  -982,80',
+      'MORIXE',
+      '000059478 07790199604747',
+      'MERCADO PAGO 25%-V MI  5700.00',
+      'MED.PATY.EXP.  -1425,00',
+      '0000578682 07790670052371',
+      'MERCADO PAGO 25X - V [M)  3479,',
+      'TOTAL  13110,20',
+    ].join('\n');
+
+    const parsedCoto = parseArgentineReceiptFromOcr({ fullText: tiltedCoto, lines: [] });
+
+    expect(parsedCoto.items).toHaveLength(3);
+    expect(parsedCoto.items[0]).toMatchObject({
+      name: 'Sopa Nissin ramen carne 85g',
+      barcode: '7891079012215',
+      price: 3931.2,
+    });
+    expect(parsedCoto.items[1]).toMatchObject({
+      name: 'Morixe',
+      quantity: 6,
+      price: 5700,
+    });
+    expect(parsedCoto.items[2]).toMatchObject({
+      name: 'Medallones Paty exp',
+      barcode: '7790670052371',
+      price: 3479,
+    });
+
+    // Arrange Case 2: Carrefour post-line standalone EAN-13 + Jumbo PET 1.75 (21,00) + faded "$ 3.9" + split Easy barcode
+    const mixedThermal = [
+      'Carrefour',
+      'Fecha 03/02/25',
+      'GASEOSA COLA REGULAR COCA COLA LATA X 35',
+      '1x 1500,00 (21.00%)  1500.00',
+      '7790895000232',
+      'CERVEZA DUNKEL MECKLENBURGERX 500 CC',
+      '1x 1190,00 (21.00%)  1190.00',
+      '4015042111214',
+      'gaseosa COCA COLA Zero 1,75lt PET 1.75 (21,00)',
+      '1x3.100,00 / 7790895012259  3.100,00',
+      'PDQ SET 8 COLGADORES MADERA AUO  ,00)',
+      '1x11.995,00 / 20820042014 14  g65,00',
+      '779043000251 CHOMP CRMA FRIGOR  $ 3.9',
+      'TOTAL  17788,90',
+    ].join('\n');
+
+    const parsedMixed = parseArgentineReceiptFromOcr({ fullText: mixedThermal, lines: [] });
+
+    expect(parsedMixed.items).toHaveLength(5);
+    expect(parsedMixed.items[0]).toMatchObject({
+      name: 'Gaseosa cola regular Coca Cola lata',
+      barcode: '7790895000232',
+      price: 1500,
+    });
+    expect(parsedMixed.items[1]).toMatchObject({
+      name: 'Cerveza dunkel Mecklenburger 500ml',
+      barcode: '4015042111214',
+      price: 1190,
+    });
+    expect(parsedMixed.items[2]).toMatchObject({
+      barcode: '7790895012259',
+      quantity: 1,
+      price: 3100,
+    });
+    expect(parsedMixed.items[3]).toMatchObject({
+      name: 'Pdq set 8 colgadores madera auo',
+      barcode: '2082004201414',
+      quantity: 1,
+      price: 11995,
+    });
+    expect(parsedMixed.items[4]).toMatchObject({
+      name: 'Chomp crema Frigor',
+      price: 3.9,
+    });
+  });
+
+  it('should_harden_afip_invoices_against_ocr_split_headers_side_by_side_issuers_occluded_millions_and_missing_qty', () => {
+    // Arrange Case 1: Software Innovators (00004-00009536) space-split headers + unidad s270. 150, 00 occluded 1M
+    const afipOccluded = [
+      'Factura A  Codigo: 001  Fecha: 01/02/2025',
+      'Emisor',
+      'Razon Social: Software Innovators',
+      'Receptor',
+      'Razon Social: Laura Benítez',
+      'Codi go  Descripcion  Canti dad  Precio  Imp .  Subtotal',
+      'Medi da  Unit. (ARS)  Bonif  Boni f.  (ARS)',
+      'APP-OI  Desarrollo de app de streaming  1  unidad  s270. 150, 00  0302 0.150,00',
+      'de contenido multimedia',
+      'APP-OO  Auditoría de seguridad de  1  unidad  s534. 800, 00  o, 4.800, 00',
+      'aplicaciones móviles',
+      'Importes',
+      'Importe Neto  1. 804. 950, oo',
+      'IVA  379. 039, 50',
+      'rotal ($)  2.183. 989, 50',
+    ].join('\n');
+
+    const parsedOccluded = parseArgentineReceiptFromOcr({ fullText: afipOccluded, lines: [] });
+
+    expect(parsedOccluded.merchant).toBe('Software Innovators');
+    expect(parsedOccluded.purchaseDate).toBe('2025-02-01');
+    expect(parsedOccluded.items).toHaveLength(2);
+    expect(parsedOccluded.items[0]).toMatchObject({
+      name: 'Desarrollo de app de streaming de contenido multimedia',
+      quantity: 1,
+      price: 1270150,
+    });
+    expect(parsedOccluded.items[1]).toMatchObject({
+      name: 'Auditoría de seguridad de aplicaciones móviles',
+      quantity: 1,
+      price: 534800,
+    });
+
+    // Arrange Case 2: Side-by-side Emisor/Receptor Razon Social + "mes" bare-dot occlusion + missing quantity recovery ("304" in desc)
+    const afipSideBySide = [
+      'Factura B  Codigo: 006  Fecha: 29/06/2025',
+      'Razon Social: Laminados Industriales  Razon Social: Taller Rápido Rossi S.R.L.',
+      'Domicilio: Av. Libertad 500, Córdoba',
+      'Codigo  Descripcion  Cantidad  U. Medida  Precio Unit. (ARS)  % Bonif  Imp. Bonif. (ARS)  Subtotal (ARS)',
+      'LAM-003  Tubería de acero inoxidable 304  m2  25.479,88  0,00  509.597,60',
+      'SRV-02  Capacitación mensual  1  mes  .096.340,00  0,00  096.340,00',
+      'Importes',
+      'Importe Neto ($)  1.327.221,16',
+      'Total ($)  1.605.937,60',
+    ].join('\n');
+
+    const parsedSide = parseArgentineReceiptFromOcr({ fullText: afipSideBySide, lines: [] });
+
+    expect(parsedSide.merchant).toBe('Laminados Industriales');
+    expect(parsedSide.purchaseDate).toBe('2025-06-29');
+    expect(parsedSide.items).toHaveLength(2);
+    expect(parsedSide.items[0]).toMatchObject({
+      name: 'Tubería de acero inoxidable 304',
+      quantity: 20,
+      price: 509597.6,
+    });
+    expect(parsedSide.items[1]).toMatchObject({
+      name: 'Capacitación mensual',
+      quantity: 1,
+      price: 1096340,
     });
   });
 });

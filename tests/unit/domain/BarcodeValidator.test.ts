@@ -54,4 +54,20 @@ describe('BarcodeValidator', () => {
     // 13-digit barcode with corrupted check digit must still be rejected
     expect(normalizeReceiptBarcode('7791231103175')).toBeNull();
   });
+
+  it('should_canonicalize_14_digit_zero_padded_gtin14_to_13_digit_ean13_while_rejecting_scale_codes', () => {
+    // Arrange & Act: Coto prints 14-digit zero-padded EAN-13 (0 + EAN-13)
+    const celusal = normalizeReceiptBarcode('07790072001014');
+    const nissin = normalizeReceiptBarcode('07891079012215');
+    const scaleCode = normalizeReceiptBarcode('02517414010856');
+    const internalPlu = normalizeReceiptBarcode('0000042317');
+
+    // Assert
+    expect(celusal).toBe('7790072001014');
+    expect(nissin).toBe('7891079012215');
+    expect(isGlobalRetailGs1Barcode('07790072001014')).toBe(true);
+    expect(isGlobalRetailGs1Barcode('07891079012215')).toBe(true);
+    expect(scaleCode).toBeNull();
+    expect(internalPlu).toBeNull();
+  });
 });

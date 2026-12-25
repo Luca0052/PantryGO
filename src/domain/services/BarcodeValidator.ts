@@ -95,7 +95,20 @@ export function normalizeReceiptBarcode(
     return null;
   }
 
-  return isValidGs1Checksum(repaired) ? repaired : null;
+  if (!isValidGs1Checksum(repaired)) {
+    return null;
+  }
+
+  // Canonicalize 14-digit zero-padded GTIN-14 (e.g. Coto "07790072001014") to 13-digit EAN-13
+  if (repaired.length === 14 && repaired.startsWith('0')) {
+    const ean13 = repaired.slice(1);
+    if (options?.isWeightItem === true && ean13.startsWith('2')) {
+      return null;
+    }
+    return isValidGs1Checksum(ean13) ? ean13 : repaired;
+  }
+
+  return repaired;
 }
 
 /**
