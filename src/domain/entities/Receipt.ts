@@ -48,11 +48,26 @@ export interface ReceiptItem {
   readonly createdAt: string;
 }
 
+export interface ReceiptNormalizedCrop {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+  readonly imageWidth: number;
+  readonly imageHeight: number;
+}
+
+export interface ReceiptStorageEntry {
+  readonly path: string;
+  readonly crop: ReceiptNormalizedCrop | null;
+}
+
 export interface ReceiptUploadImageInput {
   readonly localUri: string;
   readonly mimeType: string;
   readonly fileSizeBytes: number;
   readonly base64Data?: string | null;
+  readonly crop?: ReceiptNormalizedCrop | null;
 }
 
 export interface ConfirmedReceiptItemInput {
@@ -170,6 +185,91 @@ export function validateReceiptImagesUpload(images: readonly ReceiptUploadImageI
   }
 }
 
+export function isCustomReceiptCrop(
+  crop: ReceiptNormalizedCrop | null | undefined,
+): crop is ReceiptNormalizedCrop {
+  if (!crop) {
+    return false;
+  }
+  const { left, top, right, bottom, imageWidth, imageHeight } = crop;
+  if (
+    !Number.isFinite(left) ||
+    !Number.isFinite(top) ||
+    !Number.isFinite(right) ||
+    !Number.isFinite(bottom) ||
+    !Number.isFinite(imageWidth) ||
+    !Number.isFinite(imageHeight)
+  ) {
+    return false;
+  }
+  if (
+    left < 0 ||
+    top < 0 ||
+    right > 1 ||
+    bottom > 1 ||
+    right - left < 0.05 ||
+    bottom - top < 0.05 ||
+    imageWidth <= 0 ||
+    imageHeight <= 0
+  ) {
+    return false;
+  }
+  return left > 0.005 || top > 0.005 || right < 0.995 || bottom < 0.995;
+}
+
+export function formatReceiptStorageEntry(
+  path: string,
+  crop?: ReceiptNormalizedCrop | null,
+): string {
+  const basePath = (path.split('#')[0] ?? '').trim();
+  if (!isCustomReceiptCrop(crop)) {
+    return basePath;
+  }
+  const encoded = [
+    crop.left.toFixed(4),
+    crop.top.toFixed(4),
+    crop.right.toFixed(4),
+    crop.bottom.toFixed(4),
+    String(Math.round(crop.imageWidth)),
+    String(Math.round(crop.imageHeight)),
+  ].join(',');
+  return `${basePath}#crop=${encoded}`;
+}
+
+export function parseReceiptStorageEntries(storagePath: string): readonly ReceiptStorageEntry[] {
+  return storagePath
+    .split(/\r?\n/)
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0)
+    .map((entry) => {
+      const hashIndex = entry.indexOf('#');
+      if (hashIndex < 0) {
+        return { path: entry, crop: null };
+      }
+      const cleanPath = entry.slice(0, hashIndex).trim();
+      const fragment = entry.slice(hashIndex + 1).trim();
+      let crop: ReceiptNormalizedCrop | null = null;
+      if (fragment.startsWith('crop=')) {
+        const parts = fragment.slice('crop='.length).split(',').map(Number);
+        if (parts.length === 6) {
+          const candidate: ReceiptNormalizedCrop = {
+            left: parts[0]!,
+            top: parts[1]!,
+            right: parts[2]!,
+            bottom: parts[3]!,
+            imageWidth: parts[4]!,
+            imageHeight: parts[5]!,
+          };
+          if (isCustomReceiptCrop(candidate)) {
+            crop = candidate;
+          }
+        }
+      }
+      return { path: cleanPath, crop };
+    })
+    .filter((entry) => entry.path.length > 0);
+}
+
 export function serializeReceiptStoragePaths(paths: readonly string[]): string {
   const cleaned = paths.map((entry) => entry.trim()).filter((entry) => entry.length > 0);
   if (cleaned.length === 0) {
@@ -179,10 +279,7 @@ export function serializeReceiptStoragePaths(paths: readonly string[]): string {
 }
 
 export function splitReceiptStoragePaths(storagePath: string): readonly string[] {
-  return storagePath
-    .split(/\r?\n/)
-    .map((entry) => entry.trim())
-    .filter((entry) => entry.length > 0);
+  return parseReceiptStorageEntries(storagePath).map((entry) => entry.path);
 }
 
 export function normalizeMeasurementUnit(rawUnit: string | null): MeasurementUnit | null {

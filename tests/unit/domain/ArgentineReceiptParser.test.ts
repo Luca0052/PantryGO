@@ -1,4 +1,5 @@
 import {
+  applyCropToOcrObservation,
   OcrReceiptObservation,
   parseArgentineReceiptFromMultiOcr,
   parseArgentineReceiptFromOcr,
@@ -1669,5 +1670,41 @@ describe('ArgentineReceiptParser', () => {
     const totalSum =
       Math.round(parsed.items.reduce((acc, item) => acc + (item.price ?? 0), 0) * 100) / 100;
     expect(totalSum).toBe(10250);
+  });
+
+  it('should_filter_out_status_bar_thumbnails_and_side_clutter_outside_user_crop_rect', () => {
+    // Arrange: 1000x2000 screenshot with top status bar (y=40), receipt (x=150..850, y=300..1400),
+    // side clutter (x=900..990, y=700), and bottom thumbnail (y=1700)
+    const fullObservation: OcrReceiptObservation = {
+      fullText: '10:32 VoWiFi\nCARREFOUR\nLECHE ENT 1L\n1.550,00\nAD NOISE\nTHUMBNAIL ITEM  9.999,00',
+      lines: [
+        { text: '10:32 VoWiFi', left: 20, top: 20, right: 950, bottom: 60, hasBox: true, confidence: 0.9 },
+        { text: 'CARREFOUR', left: 300, top: 320, right: 650, bottom: 370, hasBox: true, confidence: 0.95 },
+        { text: 'LECHE ENT 1L', left: 160, top: 520, right: 520, bottom: 560, hasBox: true, confidence: 0.94 },
+        { text: '1.550,00', left: 680, top: 522, right: 840, bottom: 562, hasBox: true, confidence: 0.95 },
+        { text: 'AD NOISE  500,00', left: 890, top: 700, right: 990, bottom: 740, hasBox: true, confidence: 0.9 },
+        { text: 'THUMBNAIL ITEM  9.999,00', left: 160, top: 1680, right: 840, bottom: 1730, hasBox: true, confidence: 0.9 },
+      ],
+    };
+
+    // Act
+    const cropped = applyCropToOcrObservation(fullObservation, {
+      left: 0.1,
+      top: 0.12,
+      right: 0.87,
+      bottom: 0.75,
+      imageWidth: 1000,
+      imageHeight: 2000,
+    });
+    const parsed = parseArgentineReceiptFromOcr(cropped);
+
+    // Assert
+    expect(cropped.lines.map((l) => l.text)).toEqual(['CARREFOUR', 'LECHE ENT 1L', '1.550,00']);
+    expect(parsed.merchant).toBe('CARREFOUR');
+    expect(parsed.items).toHaveLength(1);
+    expect(parsed.items[0]).toMatchObject({
+      name: 'Leche entera 1L',
+      price: 1550,
+    });
   });
 });

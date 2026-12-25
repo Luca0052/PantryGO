@@ -1,6 +1,8 @@
 import {
   assertReceiptTransition,
+  formatReceiptStorageEntry,
   Receipt,
+  ReceiptNormalizedCrop,
   ReceiptUploadImageInput,
   serializeReceiptStoragePaths,
   validateReceiptImagesUpload,
@@ -22,6 +24,7 @@ export interface UploadReceiptCommand {
   readonly fileSizeBytes?: number;
   readonly idempotencyKey?: string | null;
   readonly base64Data?: string | null;
+  readonly crop?: ReceiptNormalizedCrop | null;
   readonly images?: readonly ReceiptUploadImageInput[];
 }
 
@@ -37,6 +40,7 @@ function resolveOrderedUploadImages(
       mimeType: command.mimeType ?? '',
       fileSizeBytes: command.fileSizeBytes ?? 0,
       base64Data: command.base64Data ?? null,
+      crop: command.crop ?? null,
     },
   ];
 }
@@ -80,7 +84,7 @@ export class UploadAndProcessReceiptUseCase {
           mimeType: image.mimeType,
           base64Data: image.base64Data ?? null,
         });
-        uploadedPaths.push(path);
+        uploadedPaths.push(formatReceiptStorageEntry(path, image.crop));
       }
     } catch (uploadError) {
       if (uploadedPaths.length > 0) {
@@ -109,9 +113,11 @@ export class UploadAndProcessReceiptUseCase {
     return this.runProcessing(receipt, {
       localUri: orderedImages[0]!.localUri,
       base64Data: orderedImages[0]!.base64Data ?? null,
+      crop: orderedImages[0]!.crop ?? null,
       images: orderedImages.map((image) => ({
         localUri: image.localUri,
         base64Data: image.base64Data ?? null,
+        crop: image.crop ?? null,
       })),
     });
   }

@@ -433,4 +433,61 @@ describe('OnDeviceMlKitReceiptParserAdapter', () => {
       globalAny.FileReader = originalFileReader;
     }
   });
+
+  it('should_apply_crop_boxes_on_initial_scan_and_retry_using_clean_storage_paths', async () => {
+    // Arrange
+    const crop = {
+      left: 0.1,
+      top: 0.2,
+      right: 0.9,
+      bottom: 0.7,
+      imageWidth: 1000,
+      imageHeight: 1000,
+    };
+    const observationWithNoise: OcrReceiptObservation = {
+      fullText: 'HEADER ITEM  999,00\nLECHE ENT 1L  1.550,00\nFOOTER THUMB  8.888,00',
+      lines: [
+        { text: 'HEADER ITEM  999,00', left: 150, top: 40, right: 850, bottom: 80, hasBox: true, confidence: 0.9 },
+        { text: 'LECHE ENT 1L  1.550,00', left: 150, top: 420, right: 850, bottom: 460, hasBox: true, confidence: 0.95 },
+        { text: 'FOOTER THUMB  8.888,00', left: 150, top: 820, right: 850, bottom: 860, hasBox: true, confidence: 0.9 },
+      ],
+    };
+
+    // Case 1: Initial scan with options.images[0].crop
+    const { mockClient: scanClient, insertedRows: scanRows } = buildSupabaseMock({
+      storagePath: 'hh-1/rcpt-crop-p1.jpg#crop=0.1000,0.2000,0.9000,0.7000,1000,1000',
+    });
+    const scanEngine: MlKitOcrEnginePort = {
+      isAvailable: () => true,
+      recognizeFromUri: jest.fn(async () => observationWithNoise),
+      recognizeFromBase64: jest.fn(),
+    };
+    const scanAdapter = new OnDeviceMlKitReceiptParserAdapter(scanClient, scanEngine);
+    const scanResult = await scanAdapter.processUploadedReceipt('rcpt-1', 'hh-1', {
+      images: [{ localUri: 'file:///p1.jpg', crop }],
+    });
+
+    expect(scanResult.itemCount).toBe(1);
+    expect(scanRows).toHaveLength(1);
+    expect(scanRows[0]).toMatchObject({ detected_name: 'Leche entera 1L', price: 1550 });
+
+    // Case 2: Retry from review screen downloads clean path (without #crop=...) and re-applies stored crop
+    const { mockClient: retryClient, insertedRows: retryRows, downloadCalls } = buildSupabaseMock({
+      receiptStatus: 'failed',
+      storagePath: 'hh-1/rcpt-crop-p1.jpg#crop=0.1000,0.2000,0.9000,0.7000,1000,1000',
+      storageDownloadBytes: new Uint8Array([80, 49]),
+    });
+    const retryEngine: MlKitOcrEnginePort = {
+      isAvailable: () => true,
+      recognizeFromUri: jest.fn(),
+      recognizeFromBase64: jest.fn(async () => observationWithNoise),
+    };
+    const retryAdapter = new OnDeviceMlKitReceiptParserAdapter(retryClient, retryEngine);
+    const retryResult = await retryAdapter.processUploadedReceipt('rcpt-1', 'hh-1');
+
+    expect(downloadCalls).toEqual(['hh-1/rcpt-crop-p1.jpg']);
+    expect(retryResult.itemCount).toBe(1);
+    expect(retryRows).toHaveLength(1);
+    expect(retryRows[0]).toMatchObject({ detected_name: 'Leche entera 1L', price: 1550 });
+  });
 });

@@ -1,7 +1,7 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import {
   doesReceiptItemNeedReview,
-  splitReceiptStoragePaths,
+  parseReceiptStorageEntries,
 } from '../../domain/entities/Receipt';
 import { ExternalServiceError, NotFoundError } from '../../domain/errors/AppError';
 import {
@@ -14,6 +14,7 @@ import {
   ReceiptParserPort,
 } from '../../domain/ports/ReceiptParserPort';
 import {
+  applyCropToOcrObservation,
   OcrReceiptObservation,
   parseArgentineReceiptFromMultiOcr,
 } from '../../domain/services/ArgentineReceiptParser';
@@ -286,32 +287,41 @@ export class OnDeviceMlKitReceiptParserAdapter implements ReceiptParserPort {
     storagePath: string,
     options?: ProcessUploadedReceiptOptions,
   ): Promise<readonly OcrReceiptObservation[]> {
-    const storedPaths = splitReceiptStoragePaths(storagePath);
+    const storedEntries = parseReceiptStorageEntries(storagePath);
 
     if (options?.images && options.images.length > 0) {
       const observations: OcrReceiptObservation[] = [];
       for (let idx = 0; idx < options.images.length; idx += 1) {
         const source = options.images[idx]!;
-        const fallbackPath = storedPaths[idx] ?? storedPaths[0] ?? storagePath;
-        observations.push(
-          await this.recognizeSingleImage(fallbackPath, source.localUri, source.base64Data),
+        const storedEntry = storedEntries[idx] ?? storedEntries[0];
+        const fallbackPath = storedEntry?.path ?? storagePath;
+        const rawObs = await this.recognizeSingleImage(
+          fallbackPath,
+          source.localUri,
+          source.base64Data,
         );
+        observations.push(applyCropToOcrObservation(rawObs, source.crop ?? storedEntry?.crop ?? null));
       }
       return observations;
     }
 
     if (options?.localUri?.trim() || options?.base64Data?.trim()) {
-      const primaryPath = storedPaths[0] ?? storagePath;
-      return [
-        await this.recognizeSingleImage(primaryPath, options.localUri, options.base64Data),
-      ];
+      const primaryEntry = storedEntries[0];
+      const rawObs = await this.recognizeSingleImage(
+        primaryEntry?.path ?? storagePath,
+        options.localUri,
+        options.base64Data,
+      );
+      return [applyCropToOcrObservation(rawObs, options.crop ?? primaryEntry?.crop ?? null)];
     }
 
     // Retry flow from review screen: download and read all stored receipt parts in exact 1..N order
-    const pathsToRead = storedPaths.length > 0 ? storedPaths : [storagePath];
+    const entriesToRead =
+      storedEntries.length > 0 ? storedEntries : [{ path: storagePath, crop: null }];
     const observations: OcrReceiptObservation[] = [];
-    for (const path of pathsToRead) {
-      observations.push(await this.recognizeFromStoragePath(path));
+    for (const entry of entriesToRead) {
+      const rawObs = await this.recognizeFromStoragePath(entry.path);
+      observations.push(applyCropToOcrObservation(rawObs, entry.crop));
     }
     return observations;
   }

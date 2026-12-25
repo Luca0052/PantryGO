@@ -2,7 +2,10 @@ import {
   assertReceiptTransition,
   canTransitionReceiptStatus,
   doesReceiptItemNeedReview,
+  formatReceiptStorageEntry,
+  isCustomReceiptCrop,
   normalizeMeasurementUnit,
+  parseReceiptStorageEntries,
   serializeReceiptStoragePaths,
   splitReceiptStoragePaths,
   validateConfirmedReceiptItems,
@@ -139,5 +142,43 @@ describe('Receipt domain rules', () => {
       'hh-1/rcpt-2-p3.jpg',
     ]);
     expect(() => serializeReceiptStoragePaths([])).toThrow(ValidationError);
+  });
+
+  it('should_encode_and_parse_per_photo_crop_fragments_while_exposing_clean_storage_paths', () => {
+    // Arrange
+    const customCrop = {
+      left: 0.1,
+      top: 0.15,
+      right: 0.9,
+      bottom: 0.85,
+      imageWidth: 1080,
+      imageHeight: 2400,
+    };
+    const fullCrop = {
+      left: 0,
+      top: 0,
+      right: 1,
+      bottom: 1,
+      imageWidth: 1080,
+      imageHeight: 2400,
+    };
+
+    // Act
+    const entry1 = formatReceiptStorageEntry('hh-1/rcpt-9-p1.jpg', customCrop);
+    const entry2 = formatReceiptStorageEntry('hh-1/rcpt-9-p2.jpg', fullCrop);
+    const serialized = serializeReceiptStoragePaths([entry1, entry2]);
+    const parsedEntries = parseReceiptStorageEntries(serialized);
+    const cleanPaths = splitReceiptStoragePaths(serialized);
+
+    // Assert
+    expect(isCustomReceiptCrop(customCrop)).toBe(true);
+    expect(isCustomReceiptCrop(fullCrop)).toBe(false);
+    expect(entry1).toBe('hh-1/rcpt-9-p1.jpg#crop=0.1000,0.1500,0.9000,0.8500,1080,2400');
+    expect(entry2).toBe('hh-1/rcpt-9-p2.jpg');
+    expect(cleanPaths).toEqual(['hh-1/rcpt-9-p1.jpg', 'hh-1/rcpt-9-p2.jpg']);
+    expect(parsedEntries).toEqual([
+      { path: 'hh-1/rcpt-9-p1.jpg', crop: customCrop },
+      { path: 'hh-1/rcpt-9-p2.jpg', crop: null },
+    ]);
   });
 });

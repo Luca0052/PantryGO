@@ -1,6 +1,11 @@
 import { normalizeProductName } from '../constants/commonProducts';
 import { MeasurementUnit, StorageLocation } from '../constants/pantryConstants';
-import { inferLikelyStorageLocation, isDisposableBagName } from '../entities/Receipt';
+import {
+  inferLikelyStorageLocation,
+  isCustomReceiptCrop,
+  isDisposableBagName,
+  ReceiptNormalizedCrop,
+} from '../entities/Receipt';
 import { normalizeReceiptBarcode } from './BarcodeValidator';
 
 export interface OcrDetectedLine {
@@ -1896,6 +1901,43 @@ function reconcileTrackedItemsMath(
   }
 
   return trackedItems.map((entry) => entry.item);
+}
+
+export function applyCropToOcrObservation(
+  observation: OcrReceiptObservation,
+  crop: ReceiptNormalizedCrop | null | undefined,
+): OcrReceiptObservation {
+  if (
+    !isCustomReceiptCrop(crop) ||
+    observation.lines.length === 0 ||
+    !observation.lines.some((line) => line.hasBox)
+  ) {
+    return observation;
+  }
+
+  const minX = crop.left * crop.imageWidth;
+  const maxX = crop.right * crop.imageWidth;
+  const minY = crop.top * crop.imageHeight;
+  const maxY = crop.bottom * crop.imageHeight;
+
+  const keptLines = observation.lines.filter((line) => {
+    if (!line.hasBox) {
+      return true;
+    }
+    const cx = (line.left + line.right) / 2;
+    const cy = (line.top + line.bottom) / 2;
+    if (cy < minY || cy > maxY) {
+      return false;
+    }
+    const lineWidth = Math.max(1, line.right - line.left);
+    const overlapW = Math.max(0, Math.min(line.right, maxX) - Math.max(line.left, minX));
+    return overlapW >= lineWidth * 0.45 || (cx >= minX && cx <= maxX);
+  });
+
+  return {
+    fullText: keptLines.map((line) => line.text).join('\n'),
+    lines: keptLines,
+  };
 }
 
 export function parseArgentineReceiptFromOcr(

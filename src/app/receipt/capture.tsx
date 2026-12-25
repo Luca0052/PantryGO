@@ -1,8 +1,13 @@
 import React, { useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
 import { MAX_RECEIPT_IMAGES_PER_SCAN } from '../../domain/constants/pantryConstants';
+import { isCustomReceiptCrop, ReceiptNormalizedCrop } from '../../domain/entities/Receipt';
+import {
+  CroppedReceiptPreview,
+  ReceiptImageCropModal,
+} from '../../presentation/components/receipts/ReceiptImageCropModal';
 import { Button } from '../../presentation/components/ui/Button';
 import { ErrorBanner } from '../../presentation/components/ui/ErrorBanner';
 import { useAppContext } from '../../presentation/context/AppContext';
@@ -21,6 +26,9 @@ interface SelectedImageAsset {
   readonly mimeType: string;
   readonly fileSize: number;
   readonly base64Data: string | null;
+  readonly width: number;
+  readonly height: number;
+  readonly crop: ReceiptNormalizedCrop | null;
 }
 
 const DEMO_SAMPLE_RECEIPT_URI_PART_1 =
@@ -53,6 +61,9 @@ function toSelectedAsset(picked: ImagePicker.ImagePickerAsset, idx: number): Sel
     mimeType: picked.mimeType ?? 'image/jpeg',
     fileSize: estimatedBytes,
     base64Data,
+    width: typeof picked.width === 'number' && picked.width > 0 ? picked.width : 0,
+    height: typeof picked.height === 'number' && picked.height > 0 ? picked.height : 0,
+    crop: null,
   };
 }
 
@@ -78,6 +89,7 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
   const [assets, setAssets] = useState<readonly SelectedImageAsset[]>([]);
   const [batchIdempotencyKey, setBatchIdempotencyKey] = useState<string>(createBatchKey);
   const [cropBeforeScan, setCropBeforeScan] = useState(true);
+  const [editingAssetId, setEditingAssetId] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -132,27 +144,6 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
     appendSelectedAssets(result);
   };
 
-  const pickSingleCroppedFromLibrary = async (): Promise<void> => {
-    if (remainingSlots <= 0) {
-      setErrorMessage(`Podés cargar hasta ${MAX_RECEIPT_IMAGES_PER_SCAN} fotos por ticket.`);
-      return;
-    }
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      setErrorMessage('Necesitamos permiso para acceder a tus imágenes.');
-      return;
-    }
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsMultipleSelection: false,
-      allowsEditing: true,
-      quality: 0.92,
-      exif: false,
-      base64: true,
-    });
-    appendSelectedAssets(result);
-  };
-
   const takePhoto = async (): Promise<void> => {
     if (remainingSlots <= 0) {
       setErrorMessage(`Podés cargar hasta ${MAX_RECEIPT_IMAGES_PER_SCAN} fotos por ticket.`);
@@ -187,6 +178,9 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
         mimeType: 'image/png',
         fileSize: 2048,
         base64Data: null,
+        width: 320,
+        height: 240,
+        crop: null,
       },
     ]);
     setBatchIdempotencyKey(`demo-${Date.now()}`);
@@ -215,8 +209,20 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
 
   const clearAllAssets = (): void => {
     setAssets([]);
+    setEditingAssetId(null);
     setBatchIdempotencyKey(createBatchKey());
     setErrorMessage(null);
+  };
+
+  const handleApplyCrop = (crop: ReceiptNormalizedCrop | null): void => {
+    if (!editingAssetId) {
+      return;
+    }
+    setAssets((prev) =>
+      prev.map((item) => (item.localId === editingAssetId ? { ...item, crop } : item)),
+    );
+    setBatchIdempotencyKey(createBatchKey());
+    setEditingAssetId(null);
   };
 
   const handleUploadAndProcess = async (): Promise<void> => {
@@ -241,6 +247,7 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
           mimeType: item.mimeType,
           fileSizeBytes: item.fileSizeBytes,
           base64Data: assets[idx]?.base64Data ?? null,
+          crop: assets[idx]?.crop ?? null,
         })),
       });
 
@@ -290,8 +297,8 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
         <View style={styles.cropToggleCopy}>
           <Text style={styles.cropToggleTitle}>Recortar bordes antes de leer (recomendado)</Text>
           <Text style={styles.cropToggleSubtitle}>
-            Se aplica al usar la cámara o &quot;Elegir 1 y recortar&quot;. Con &quot;Elegir
-            fotos&quot; podés marcar varias de la galería seguidas.
+            Al sacar foto con la cámara abre el recorte automático. En cada imagen cargada también
+            tenés &quot;✂ Recortar&quot; al lado de Subir/Bajar.
           </Text>
         </View>
       </Pressable>
@@ -313,15 +320,6 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
           style={styles.flexButton}
         />
       </View>
-
-      {cropBeforeScan && remainingSlots > 0 ? (
-        <Button
-          label="Elegir 1 foto y recortar"
-          variant="secondary"
-          disabled={isProcessing}
-          onPress={() => void pickSingleCroppedFromLibrary()}
-        />
-      ) : null}
 
       {isDemoMode && remainingSlots > 0 ? (
         <Button
@@ -364,75 +362,97 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
             </Text>
           )}
 
-          {assets.map((entry, index) => (
-            <View key={entry.localId} style={styles.photoCard}>
-              <View style={styles.photoCardHeader}>
-                <View style={styles.orderBadge}>
-                  <Text style={styles.orderBadgeText}>
-                    {getPartBadgeLabel(index, assets.length)}
-                  </Text>
+          {assets.map((entry, index) => {
+            const isCropped = isCustomReceiptCrop(entry.crop);
+            const previewHeight =
+              assets.length === 1
+                ? layout.isShortHeight
+                  ? 200
+                  : 260
+                : layout.isShortHeight
+                  ? 130
+                  : 160;
+            return (
+              <View key={entry.localId} style={styles.photoCard}>
+                <View style={styles.photoCardHeader}>
+                  <View style={styles.orderBadge}>
+                    <Text style={styles.orderBadgeText}>
+                      {getPartBadgeLabel(index, assets.length)}
+                      {isCropped ? ' · Recortada' : ''}
+                    </Text>
+                  </View>
+                  <View style={styles.photoCardControls}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Recortar parte ${index + 1}`}
+                      disabled={isProcessing}
+                      onPress={() => setEditingAssetId(entry.localId)}
+                      style={[
+                        styles.controlChip,
+                        styles.cropChip,
+                        isProcessing && styles.controlChipDisabled,
+                      ]}
+                    >
+                      <Text style={styles.cropChipText}>✂ Recortar</Text>
+                    </Pressable>
+                    {assets.length > 1 ? (
+                      <>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Subir parte ${index + 1}`}
+                          disabled={isProcessing || index === 0}
+                          onPress={() => moveAsset(index, -1)}
+                          style={[
+                            styles.controlChip,
+                            (isProcessing || index === 0) && styles.controlChipDisabled,
+                          ]}
+                        >
+                          <Text style={styles.controlChipText}>↑ Subir</Text>
+                        </Pressable>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Bajar parte ${index + 1}`}
+                          disabled={isProcessing || index === assets.length - 1}
+                          onPress={() => moveAsset(index, 1)}
+                          style={[
+                            styles.controlChip,
+                            (isProcessing || index === assets.length - 1) &&
+                              styles.controlChipDisabled,
+                          ]}
+                        >
+                          <Text style={styles.controlChipText}>↓ Bajar</Text>
+                        </Pressable>
+                      </>
+                    ) : null}
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Quitar parte ${index + 1}`}
+                      disabled={isProcessing}
+                      onPress={() => removeAsset(entry.localId)}
+                      style={[styles.controlChip, styles.removeChip]}
+                    >
+                      <Text style={styles.removeChipText}>✕ Quitar</Text>
+                    </Pressable>
+                  </View>
                 </View>
-                <View style={styles.photoCardControls}>
-                  {assets.length > 1 ? (
-                    <>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Subir parte ${index + 1}`}
-                        disabled={isProcessing || index === 0}
-                        onPress={() => moveAsset(index, -1)}
-                        style={[
-                          styles.controlChip,
-                          (isProcessing || index === 0) && styles.controlChipDisabled,
-                        ]}
-                      >
-                        <Text style={styles.controlChipText}>↑ Subir</Text>
-                      </Pressable>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Bajar parte ${index + 1}`}
-                        disabled={isProcessing || index === assets.length - 1}
-                        onPress={() => moveAsset(index, 1)}
-                        style={[
-                          styles.controlChip,
-                          (isProcessing || index === assets.length - 1) &&
-                            styles.controlChipDisabled,
-                        ]}
-                      >
-                        <Text style={styles.controlChipText}>↓ Bajar</Text>
-                      </Pressable>
-                    </>
-                  ) : null}
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Quitar parte ${index + 1}`}
-                    disabled={isProcessing}
-                    onPress={() => removeAsset(entry.localId)}
-                    style={[styles.controlChip, styles.removeChip]}
-                  >
-                    <Text style={styles.removeChipText}>✕ Quitar</Text>
-                  </Pressable>
-                </View>
-              </View>
 
-              <Image
-                source={{ uri: entry.uri }}
-                style={[
-                  styles.previewImage,
-                  {
-                    height:
-                      assets.length === 1
-                        ? layout.isShortHeight
-                          ? 200
-                          : 260
-                        : layout.isShortHeight
-                          ? 130
-                          : 160,
-                  },
-                ]}
-                resizeMode="contain"
-              />
-            </View>
-          ))}
+                <CroppedReceiptPreview
+                  uri={entry.uri}
+                  imageWidth={entry.width}
+                  imageHeight={entry.height}
+                  crop={entry.crop}
+                  containerHeight={previewHeight}
+                  onPress={isProcessing ? undefined : () => setEditingAssetId(entry.localId)}
+                />
+
+                <Text style={styles.photoCardHint}>
+                  {isCropped
+                    ? 'Recorte aplicado · Tocá "✂ Recortar" si querés reajustar los bordes.'
+                    : 'Tocá "✂ Recortar" o la imagen para acomodar los bordes del ticket.'}
+                </Text>
+              </View>
+            );
+          })}
 
           <Button
             label={
@@ -449,6 +469,28 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
           />
         </View>
       ) : null}
+
+      {(() => {
+        const editingIndex = editingAssetId
+          ? assets.findIndex((item) => item.localId === editingAssetId)
+          : -1;
+        const editingAsset = editingIndex >= 0 ? assets[editingIndex] : null;
+        if (!editingAsset) {
+          return null;
+        }
+        return (
+          <ReceiptImageCropModal
+            visible
+            imageUri={editingAsset.uri}
+            imageWidth={editingAsset.width}
+            imageHeight={editingAsset.height}
+            initialCrop={editingAsset.crop}
+            title={`Recortar ${getPartBadgeLabel(editingIndex, assets.length)}`}
+            onCancel={() => setEditingAssetId(null)}
+            onApply={handleApplyCrop}
+          />
+        );
+      })()}
     </ScrollView>
   );
 }
@@ -612,6 +654,15 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: colors.textPrimary,
   },
+  cropChip: {
+    backgroundColor: colors.primarySoft,
+    borderColor: colors.primary,
+  },
+  cropChipText: {
+    fontSize: typography.small,
+    fontWeight: '700',
+    color: colors.primary,
+  },
   removeChip: {
     backgroundColor: colors.dangerSoft,
     borderColor: colors.dangerSoft,
@@ -621,9 +672,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.danger,
   },
-  previewImage: {
-    width: '100%',
-    borderRadius: radii.md,
-    backgroundColor: colors.surfaceMuted,
+  photoCardHint: {
+    fontSize: typography.small,
+    color: colors.textSecondary,
   },
 });
