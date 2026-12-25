@@ -195,5 +195,48 @@ describe('Infrastructure adapters integration', () => {
         global.fetch = originalFetch;
       }
     });
+
+    it('should_upload_local_file_uri_via_fetch_arrayBuffer_when_base64_is_omitted', async () => {
+      // Arrange
+      const originalFetch = global.fetch;
+      const sampleBytes = new Uint8Array([80, 97, 110, 116, 114, 121]); // 'Pantry'
+      const fetchSpy = jest.fn(async () => ({
+        arrayBuffer: async () =>
+          sampleBytes.buffer.slice(sampleBytes.byteOffset, sampleBytes.byteOffset + sampleBytes.byteLength),
+      }));
+      global.fetch = fetchSpy as unknown as typeof fetch;
+
+      const upload = jest.fn(async () => ({ data: { path: 'hh-1/key-2.jpg' }, error: null }));
+      const mockClient = {
+        storage: {
+          from: () => ({ upload }),
+        },
+      } as unknown as SupabaseClient;
+      const adapter = new SupabaseReceiptStorageAdapter(mockClient);
+
+      try {
+        // Act
+        const storagePath = await adapter.uploadPrivateImage({
+          householdId: 'hh-1',
+          receiptKey: 'key-2',
+          localUri: 'file:///cache/ImagePicker/cam-1.jpg',
+          mimeType: 'image/jpeg',
+          base64Data: null,
+        });
+
+        // Assert
+        expect(storagePath).toBe('hh-1/key-2.jpg');
+        expect(upload).toHaveBeenCalledTimes(1);
+        const [uploadedPath, uploadedBody] = upload.mock.calls[0] as unknown as [
+          string,
+          ArrayBuffer,
+        ];
+        expect(uploadedPath).toBe('hh-1/key-2.jpg');
+        expect(uploadedBody).toBeInstanceOf(ArrayBuffer);
+        expect(uploadedBody.byteLength).toBe(6);
+      } finally {
+        global.fetch = originalFetch;
+      }
+    });
   });
 });

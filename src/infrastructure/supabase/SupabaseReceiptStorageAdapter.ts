@@ -88,6 +88,40 @@ function resolveExtension(mimeType: string): string {
   }
 }
 
+interface MinimalExpoFileSystem {
+  readonly readAsStringAsync?: (
+    uri: string,
+    options?: { readonly encoding?: string },
+  ) => Promise<string>;
+  readonly EncodingType?: { readonly Base64?: string };
+}
+
+async function readLocalUriAsArrayBuffer(localUri: string): Promise<ArrayBuffer> {
+  if (localUri.startsWith('file://') || localUri.startsWith('content://')) {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const fs = require('expo-file-system') as MinimalExpoFileSystem | null;
+      if (fs && typeof fs.readAsStringAsync === 'function') {
+        const encoded = await fs.readAsStringAsync(localUri, {
+          encoding: fs.EncodingType?.Base64 ?? 'base64',
+        });
+        if (typeof encoded === 'string' && encoded.trim().length > 0) {
+          return base64ToArrayBuffer(encoded);
+        }
+      }
+    } catch {
+      // Fall back to fetch(localUri) when expo-file-system is unavailable or fails
+    }
+  }
+
+  const response = await fetch(localUri);
+  const buffer = await response.arrayBuffer();
+  if (buffer.byteLength === 0) {
+    throw new Error('EMPTY_FILE_BUFFER');
+  }
+  return buffer;
+}
+
 export class SupabaseReceiptStorageAdapter implements ReceiptStoragePort {
   constructor(private readonly supabase: SupabaseClient) {}
 
@@ -101,8 +135,7 @@ export class SupabaseReceiptStorageAdapter implements ReceiptStoragePort {
       if (inlineBase64) {
         arrayBuffer = base64ToArrayBuffer(inlineBase64);
       } else {
-        const response = await fetch(input.localUri);
-        arrayBuffer = await response.arrayBuffer();
+        arrayBuffer = await readLocalUriAsArrayBuffer(input.localUri);
       }
     } catch (error) {
       throw new InfrastructureError(

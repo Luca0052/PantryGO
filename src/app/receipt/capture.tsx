@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
 import { MAX_RECEIPT_IMAGES_PER_SCAN } from '../../domain/constants/pantryConstants';
@@ -43,6 +43,45 @@ const DEMO_SAMPLE_RECEIPT_URI_PART_2 =
     '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240"><rect width="100%" height="100%" fill="#ffffff"/><text x="24" y="40" font-family="monospace" font-size="16" fill="#16241B">SUPERMERCADO DEMO AR (2/2)</text><text x="24" y="84" font-family="monospace" font-size="14" fill="#16241B">YOGUR BEBIBLE 1L   $1980</text><text x="24" y="114" font-family="monospace" font-size="14" fill="#16241B">ARROZ LARGO 1KG    $2290</text><text x="24" y="156" font-family="monospace" font-size="15" fill="#16241B">TOTAL             $10270</text></svg>',
   );
 
+const CAMERA_PICKER_OPTIONS: ImagePicker.ImagePickerOptions = {
+  mediaTypes: ['images'],
+  allowsEditing: false,
+  quality: 0.82,
+  exif: false,
+  base64: false,
+};
+
+const TRANSIENT_CAMERA_ERROR_REGEX =
+  /rejected permissions|current activity|not available|launcher|failed to pick/i;
+
+function delayMs(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+async function waitForAppActive(timeoutMs = 600): Promise<void> {
+  if (AppState.currentState === 'active') {
+    return;
+  }
+  await new Promise<void>((resolve) => {
+    let settled = false;
+    const finish = (): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      subscription?.remove();
+      resolve();
+    };
+    const timer = setTimeout(finish, timeoutMs);
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        finish();
+      }
+    });
+  });
+}
+
 function createBatchKey(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
@@ -54,7 +93,7 @@ function toSelectedAsset(picked: ImagePicker.ImagePickerAsset, idx: number): Sel
       ? picked.fileSize
       : base64Data
         ? Math.max(1, Math.floor((base64Data.length * 3) / 4))
-        : 0;
+        : 1;
   return {
     localId: `${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 8)}`,
     uri: picked.uri,
@@ -90,78 +129,265 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
   const [batchIdempotencyKey, setBatchIdempotencyKey] = useState<string>(createBatchKey);
   const [cropBeforeScan, setCropBeforeScan] = useState(true);
   const [editingAssetId, setEditingAssetId] = useState<string | null>(null);
+  const [activePicker, setActivePicker] = useState<'camera' | 'library' | null>(null);
+  const [showOpenSettingsAction, setShowOpenSettingsAction] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const assetsRef = useRef<readonly SelectedImageAsset[]>(assets);
+  assetsRef.current = assets;
+  const cropBeforeScanRef = useRef(cropBeforeScan);
+  cropBeforeScanRef.current = cropBeforeScan;
+  const isPickerBusyRef = useRef(false);
+  const lastPickerClosedAtRef = useRef(0);
+
   const remainingSlots = Math.max(0, MAX_RECEIPT_IMAGES_PER_SCAN - assets.length);
+  const isUiBusy = isProcessing || activePicker !== null;
 
-  const appendSelectedAssets = (result: ImagePicker.ImagePickerResult): void => {
-    if (result.canceled || !result.assets || result.assets.length === 0) {
-      return;
-    }
+  const appendPickedAssets = useCallback(
+    (
+      pickedAssets: readonly ImagePicker.ImagePickerAsset[],
+      options?: { readonly autoOpenCropIfSingle?: boolean },
+    ): void => {
+      if (pickedAssets.length === 0) {
+        return;
+      }
 
-    const available = MAX_RECEIPT_IMAGES_PER_SCAN - assets.length;
-    if (available <= 0) {
+      const available = MAX_RECEIPT_IMAGES_PER_SCAN - assetsRef.current.length;
+      if (available <= 0) {
+        setErrorMessage(
+          `Ya llegaste al máximo de ${MAX_RECEIPT_IMAGES_PER_SCAN} fotos para este ticket.`,
+        );
+        return;
+      }
+
+      const sliced = pickedAssets.slice(0, available);
+      const nextEntries = sliced.map((picked, idx) => toSelectedAsset(picked, idx));
+      const truncated = pickedAssets.length > available;
+
+      setAssets((prev) => [...prev, ...nextEntries]);
+      setBatchIdempotencyKey(createBatchKey());
+      setShowOpenSettingsAction(false);
       setErrorMessage(
-        `Ya llegaste al máximo de ${MAX_RECEIPT_IMAGES_PER_SCAN} fotos para este ticket.`,
+        truncated
+          ? `Agregamos las primeras ${available} fotos (máximo ${MAX_RECEIPT_IMAGES_PER_SCAN} por ticket).`
+          : null,
       );
-      return;
+
+      if (
+        options?.autoOpenCropIfSingle &&
+        cropBeforeScanRef.current &&
+        nextEntries.length === 1 &&
+        nextEntries[0]
+      ) {
+        setEditingAssetId(nextEntries[0].localId);
+      }
+    },
+    [],
+  );
+
+  // Recover captured photo if Android destroyed MainActivity while the system camera was open
+  useEffect(() => {
+    let isMounted = true;
+    const recoverPending = async (): Promise<void> => {
+      if (typeof ImagePicker.getPendingResultAsync !== 'function') {
+        return;
+      }
+      try {
+        const pending = await ImagePicker.getPendingResultAsync();
+        if (!isMounted || !Array.isArray(pending) || pending.length === 0) {
+          return;
+        }
+        const recoveredAssets: ImagePicker.ImagePickerAsset[] = [];
+        for (const item of pending) {
+          if (
+            item &&
+            typeof item === 'object' &&
+            !('code' in item) &&
+            !item.canceled &&
+            Array.isArray(item.assets)
+          ) {
+            recoveredAssets.push(...item.assets);
+          }
+        }
+        if (recoveredAssets.length > 0) {
+          appendPickedAssets(recoveredAssets, { autoOpenCropIfSingle: false });
+        }
+      } catch {
+        // Ignore unavailable pending results on non-Android platforms
+      }
+    };
+    void recoverPending();
+    return () => {
+      isMounted = false;
+    };
+  }, [appendPickedAssets]);
+
+  const waitForActivityReady = async (minCooldownMs = 280): Promise<void> => {
+    const elapsed = Date.now() - lastPickerClosedAtRef.current;
+    if (lastPickerClosedAtRef.current > 0 && elapsed < minCooldownMs) {
+      await delayMs(minCooldownMs - elapsed);
     }
+    await waitForAppActive(600);
+  };
 
-    const sliced = result.assets.slice(0, available);
-    const nextEntries = sliced.map((picked, idx) => toSelectedAsset(picked, idx));
-    const truncated = result.assets.length > available;
+  const ensureCameraPermission = async (): Promise<'granted' | 'denied' | 'blocked'> => {
+    if (typeof ImagePicker.getCameraPermissionsAsync === 'function') {
+      const existing = await ImagePicker.getCameraPermissionsAsync();
+      if (existing.granted) {
+        return 'granted';
+      }
+      if (!existing.canAskAgain) {
+        return 'blocked';
+      }
+    }
+    const requested = await ImagePicker.requestCameraPermissionsAsync();
+    if (!requested.granted) {
+      return requested.canAskAgain ? 'denied' : 'blocked';
+    }
+    // Give Android time to finish closing GrantPermissionsActivity before opening Camera
+    await delayMs(260);
+    await waitForAppActive(600);
+    return 'granted';
+  };
 
-    setAssets((prev) => [...prev, ...nextEntries]);
-    setBatchIdempotencyKey(createBatchKey());
-    setErrorMessage(
-      truncated
-        ? `Agregamos las primeras ${available} fotos (máximo ${MAX_RECEIPT_IMAGES_PER_SCAN} por ticket).`
-        : null,
-    );
+  const ensureLibraryPermission = async (): Promise<'granted' | 'denied' | 'blocked'> => {
+    if (typeof ImagePicker.getMediaLibraryPermissionsAsync === 'function') {
+      const existing = await ImagePicker.getMediaLibraryPermissionsAsync();
+      if (existing.granted) {
+        return 'granted';
+      }
+      if (!existing.canAskAgain) {
+        return 'blocked';
+      }
+    }
+    const requested = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!requested.granted) {
+      return requested.canAskAgain ? 'denied' : 'blocked';
+    }
+    await delayMs(200);
+    return 'granted';
+  };
+
+  const launchCameraWithTransientRetry = async (): Promise<ImagePicker.ImagePickerResult> => {
+    try {
+      return await ImagePicker.launchCameraAsync(CAMERA_PICKER_OPTIONS);
+    } catch (firstError) {
+      const errorText = firstError instanceof Error ? firstError.message : String(firstError);
+      const isTransientText = TRANSIENT_CAMERA_ERROR_REGEX.test(errorText);
+      const stillGranted =
+        typeof ImagePicker.getCameraPermissionsAsync === 'function'
+          ? await ImagePicker.getCameraPermissionsAsync()
+              .then((perm) => perm.granted)
+              .catch(() => false)
+          : false;
+
+      if (stillGranted || isTransientText) {
+        await delayMs(320);
+        await waitForAppActive(600);
+        return ImagePicker.launchCameraAsync(CAMERA_PICKER_OPTIONS);
+      }
+      throw firstError;
+    }
   };
 
   const pickMultipleFromLibrary = async (): Promise<void> => {
-    if (remainingSlots <= 0) {
+    if (isPickerBusyRef.current || isProcessing) {
+      return;
+    }
+    const availableSlots = Math.max(0, MAX_RECEIPT_IMAGES_PER_SCAN - assetsRef.current.length);
+    if (availableSlots <= 0) {
       setErrorMessage(`Podés cargar hasta ${MAX_RECEIPT_IMAGES_PER_SCAN} fotos por ticket.`);
       return;
     }
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      setErrorMessage('Necesitamos permiso para acceder a tus imágenes.');
-      return;
+
+    isPickerBusyRef.current = true;
+    setActivePicker('library');
+    setErrorMessage(null);
+    setShowOpenSettingsAction(false);
+
+    try {
+      const permStatus = await ensureLibraryPermission();
+      if (permStatus === 'blocked') {
+        setErrorMessage(
+          'El permiso de galería está desactivado para PantryGO. Habilitalo desde los ajustes del teléfono.',
+        );
+        setShowOpenSettingsAction(true);
+        return;
+      }
+      if (permStatus === 'denied') {
+        setErrorMessage('Necesitamos permiso para acceder a tus imágenes.');
+        return;
+      }
+
+      await waitForActivityReady(220);
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsMultipleSelection: true,
+        orderedSelection: true,
+        selectionLimit: availableSlots,
+        allowsEditing: false,
+        quality: 0.82,
+        exif: false,
+        base64: false,
+      });
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        appendPickedAssets(result.assets, { autoOpenCropIfSingle: false });
+      }
+    } catch {
+      setErrorMessage(
+        'No pudimos abrir la galería en este momento. Esperá un segundo e intentá nuevamente.',
+      );
+    } finally {
+      lastPickerClosedAtRef.current = Date.now();
+      isPickerBusyRef.current = false;
+      setActivePicker(null);
     }
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsMultipleSelection: true,
-      orderedSelection: true,
-      selectionLimit: remainingSlots,
-      allowsEditing: false,
-      quality: 0.92,
-      exif: false,
-      base64: true,
-    });
-    appendSelectedAssets(result);
   };
 
   const takePhoto = async (): Promise<void> => {
-    if (remainingSlots <= 0) {
+    if (isPickerBusyRef.current || isProcessing) {
+      return;
+    }
+    const availableSlots = Math.max(0, MAX_RECEIPT_IMAGES_PER_SCAN - assetsRef.current.length);
+    if (availableSlots <= 0) {
       setErrorMessage(`Podés cargar hasta ${MAX_RECEIPT_IMAGES_PER_SCAN} fotos por ticket.`);
       return;
     }
-    const permission = await ImagePicker.requestCameraPermissionsAsync();
-    if (!permission.granted) {
-      setErrorMessage('Necesitamos permiso para usar la cámara.');
-      return;
+
+    isPickerBusyRef.current = true;
+    setActivePicker('camera');
+    setErrorMessage(null);
+    setShowOpenSettingsAction(false);
+
+    try {
+      const permStatus = await ensureCameraPermission();
+      if (permStatus === 'blocked') {
+        setErrorMessage(
+          'El permiso de cámara está desactivado para PantryGO. Habilitalo desde los ajustes del teléfono.',
+        );
+        setShowOpenSettingsAction(true);
+        return;
+      }
+      if (permStatus === 'denied') {
+        setErrorMessage('Necesitamos permiso para usar la cámara.');
+        return;
+      }
+
+      await waitForActivityReady(280);
+      const result = await launchCameraWithTransientRetry();
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        appendPickedAssets(result.assets, { autoOpenCropIfSingle: true });
+      }
+    } catch {
+      setErrorMessage(
+        'No pudimos abrir la cámara en este momento. Esperá un segundo y tocá el botón nuevamente.',
+      );
+    } finally {
+      lastPickerClosedAtRef.current = Date.now();
+      isPickerBusyRef.current = false;
+      setActivePicker(null);
     }
-    const result = await ImagePicker.launchCameraAsync({
-      mediaTypes: ['images'],
-      allowsEditing: cropBeforeScan,
-      quality: 0.92,
-      exif: false,
-      base64: true,
-    });
-    appendSelectedAssets(result);
   };
 
   const addDemoSamplePart = (): void => {
@@ -265,6 +491,7 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
   return (
     <ScrollView
       style={styles.screen}
+      keyboardShouldPersistTaps="handled"
       contentContainerStyle={[
         styles.content,
         {
@@ -297,25 +524,47 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
         <View style={styles.cropToggleCopy}>
           <Text style={styles.cropToggleTitle}>Recortar bordes antes de leer (recomendado)</Text>
           <Text style={styles.cropToggleSubtitle}>
-            Al sacar foto con la cámara abre el recorte automático. En cada imagen cargada también
-            tenés &quot;✂ Recortar&quot; al lado de Subir/Bajar.
+            Al sacar una foto abre enseguida el editor de recorte. También podés tocar &quot;✂
+            Recortar&quot; en cualquier imagen cargada.
           </Text>
         </View>
       </Pressable>
 
       <ErrorBanner message={errorMessage} />
 
+      {showOpenSettingsAction ? (
+        <Button
+          label="Abrir ajustes de permisos"
+          variant="secondary"
+          onPress={() => void Linking.openSettings()}
+        />
+      ) : null}
+
       <View style={styles.buttonRow}>
         <Button
-          label={assets.length > 0 ? '+ Foto cámara' : 'Tomar foto'}
-          disabled={isProcessing || remainingSlots === 0}
+          label={
+            activePicker === 'camera'
+              ? 'Abriendo cámara...'
+              : assets.length > 0
+                ? '+ Foto cámara'
+                : 'Tomar foto'
+          }
+          loading={activePicker === 'camera'}
+          disabled={isUiBusy || remainingSlots === 0}
           onPress={() => void takePhoto()}
           style={styles.flexButton}
         />
         <Button
-          label={assets.length > 0 ? '+ Elegir fotos' : 'Elegir fotos'}
+          label={
+            activePicker === 'library'
+              ? 'Abriendo galería...'
+              : assets.length > 0
+                ? '+ Elegir fotos'
+                : 'Elegir fotos'
+          }
           variant="secondary"
-          disabled={isProcessing || remainingSlots === 0}
+          loading={activePicker === 'library'}
+          disabled={isUiBusy || remainingSlots === 0}
           onPress={() => void pickMultipleFromLibrary()}
           style={styles.flexButton}
         />
@@ -329,7 +578,7 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
               : 'Usar ticket de ejemplo (Demo)'
           }
           variant="secondary"
-          disabled={isProcessing}
+          disabled={isUiBusy}
           onPress={addDemoSamplePart}
         />
       ) : null}
@@ -342,7 +591,7 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
             </Text>
             <Pressable
               accessibilityRole="button"
-              disabled={isProcessing}
+              disabled={isUiBusy}
               onPress={clearAllAssets}
               style={styles.clearButton}
             >
@@ -385,12 +634,12 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={`Recortar parte ${index + 1}`}
-                      disabled={isProcessing}
+                      disabled={isUiBusy}
                       onPress={() => setEditingAssetId(entry.localId)}
                       style={[
                         styles.controlChip,
                         styles.cropChip,
-                        isProcessing && styles.controlChipDisabled,
+                        isUiBusy && styles.controlChipDisabled,
                       ]}
                     >
                       <Text style={styles.cropChipText}>✂ Recortar</Text>
@@ -400,11 +649,11 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
                         <Pressable
                           accessibilityRole="button"
                           accessibilityLabel={`Subir parte ${index + 1}`}
-                          disabled={isProcessing || index === 0}
+                          disabled={isUiBusy || index === 0}
                           onPress={() => moveAsset(index, -1)}
                           style={[
                             styles.controlChip,
-                            (isProcessing || index === 0) && styles.controlChipDisabled,
+                            (isUiBusy || index === 0) && styles.controlChipDisabled,
                           ]}
                         >
                           <Text style={styles.controlChipText}>↑ Subir</Text>
@@ -412,11 +661,11 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
                         <Pressable
                           accessibilityRole="button"
                           accessibilityLabel={`Bajar parte ${index + 1}`}
-                          disabled={isProcessing || index === assets.length - 1}
+                          disabled={isUiBusy || index === assets.length - 1}
                           onPress={() => moveAsset(index, 1)}
                           style={[
                             styles.controlChip,
-                            (isProcessing || index === assets.length - 1) &&
+                            (isUiBusy || index === assets.length - 1) &&
                               styles.controlChipDisabled,
                           ]}
                         >
@@ -427,7 +676,7 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={`Quitar parte ${index + 1}`}
-                      disabled={isProcessing}
+                      disabled={isUiBusy}
                       onPress={() => removeAsset(entry.localId)}
                       style={[styles.controlChip, styles.removeChip]}
                     >
@@ -442,7 +691,7 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
                   imageHeight={entry.height}
                   crop={entry.crop}
                   containerHeight={previewHeight}
-                  onPress={isProcessing ? undefined : () => setEditingAssetId(entry.localId)}
+                  onPress={isUiBusy ? undefined : () => setEditingAssetId(entry.localId)}
                 />
 
                 <Text style={styles.photoCardHint}>
@@ -465,6 +714,7 @@ export default function ReceiptCaptureScreen(): React.JSX.Element {
                   : 'Procesar ticket'
             }
             loading={isProcessing}
+            disabled={isUiBusy}
             onPress={() => void handleUploadAndProcess()}
           />
         </View>
