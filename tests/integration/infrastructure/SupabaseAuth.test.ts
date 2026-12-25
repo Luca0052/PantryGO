@@ -4,7 +4,10 @@ import {
   UnauthorizedError,
   ValidationError,
 } from '../../../src/domain/errors/AppError';
-import { parseRecoveryLink } from '../../../src/infrastructure/supabase/recoveryLink';
+import {
+  isPasswordRecoveryDeepLink,
+  parseRecoveryLink,
+} from '../../../src/infrastructure/supabase/recoveryLink';
 import {
   AuthRedirectUrls,
   SupabaseAuthAdapter,
@@ -64,6 +67,28 @@ describe('parseRecoveryLink', () => {
     expect(
       parseRecoveryLink('pantrygo://reset-password#access_token=a&refresh_token=b&type=signup'),
     ).toEqual({ kind: 'invalid', reason: 'malformed' });
+  });
+
+  it('should_support_pkce_code_token_hash_and_recovery_deep_link_detection', () => {
+    // Arrange & Act & Assert
+    expect(parseRecoveryLink('pantrygo://reset-password?code=pkce-xyz')).toEqual({
+      kind: 'pkce',
+      code: 'pkce-xyz',
+    });
+    expect(
+      parseRecoveryLink('pantrygo://reset-password?token_hash=th-123&type=recovery'),
+    ).toEqual({
+      kind: 'token_hash',
+      tokenHash: 'th-123',
+    });
+    expect(
+      isPasswordRecoveryDeepLink('pantrygo://reset-password#access_token=a&refresh_token=b&type=recovery'),
+    ).toBe(true);
+    expect(
+      isPasswordRecoveryDeepLink('pantrygo://reset-password#error=access_denied&error_code=otp_expired'),
+    ).toBe(true);
+    expect(isPasswordRecoveryDeepLink('pantrygo://login')).toBe(false);
+    expect(isPasswordRecoveryDeepLink(null)).toBe(false);
   });
 });
 
@@ -206,5 +231,25 @@ describe('SupabaseAuthAdapter', () => {
     await expect(adapter.updatePassword('NuevaClave123')).rejects.toMatchObject({
       code: 'SAME_PASSWORD',
     });
+  });
+
+  it('should_support_pkce_and_token_hash_recovery_and_explain_expired_links_clearly', async () => {
+    // Arrange
+    const exchangeCodeForSession = jest.fn(async () => ({ data: {}, error: null }));
+    const verifyOtp = jest.fn(async () => ({ data: {}, error: null }));
+    const adapter = buildAdapter({ exchangeCodeForSession, verifyOtp });
+
+    // Act
+    await adapter.startPasswordRecovery('pantrygo://reset-password?code=pkce-code-1');
+    await adapter.startPasswordRecovery('pantrygo://reset-password?token_hash=hash-9&type=recovery');
+
+    // Assert
+    expect(exchangeCodeForSession).toHaveBeenCalledWith('pkce-code-1');
+    expect(verifyOtp).toHaveBeenCalledWith({ token_hash: 'hash-9', type: 'recovery' });
+    await expect(
+      adapter.startPasswordRecovery(
+        'pantrygo://reset-password#error=access_denied&error_code=otp_expired',
+      ),
+    ).rejects.toThrow('Este enlace de recuperación ya fue usado o venció.');
   });
 });

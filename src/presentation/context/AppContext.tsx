@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
+import * as Linking from 'expo-linking';
 import { Household } from '../../domain/entities/Household';
 import { UserSession } from '../../domain/entities/User';
 import { ForbiddenError } from '../../domain/errors/AppError';
@@ -12,6 +13,7 @@ import {
   DEMO_RECOVERY_URL,
   DEMO_SAMPLE_INVITE_CODE,
 } from '../../infrastructure/demo/DemoAdapters';
+import { isPasswordRecoveryDeepLink } from '../../infrastructure/supabase/recoveryLink';
 import { presentErrorMessage } from '../errors/presentError';
 import {
   forgotPasswordInputSchema,
@@ -26,6 +28,11 @@ export type SignUpFeedback =
   | { readonly status: 'signed_in' }
   | { readonly status: 'confirmation_required'; readonly email: string };
 
+export interface PendingRecoveryDeepLink {
+  readonly id: number;
+  readonly url: string;
+}
+
 interface AppContextValue {
   readonly container: AppContainer | null;
   readonly session: UserSession | null;
@@ -34,8 +41,10 @@ interface AppContextValue {
   readonly isDemoMode: boolean;
   readonly demoRecoveryLink: string | null;
   readonly demoSampleInviteCode: string | null;
+  readonly pendingRecoveryLink: PendingRecoveryDeepLink | null;
   readonly configError: string | null;
   readonly revocationNotice: string | null;
+  consumePendingRecoveryLink(id: number): void;
   dismissRevocationNotice(): void;
   handleHouseholdError(error: unknown): Promise<boolean>;
   enableDemoMode(): void;
@@ -77,6 +86,68 @@ export function AppProvider({ children }: { readonly children: React.ReactNode }
   const [isInitializing, setIsInitializing] = useState(true);
   const [revocationNotice, setRevocationNotice] = useState<string | null>(null);
   const evictingHouseholdIdRef = useRef<string | null>(null);
+  const recoverySeqRef = useRef(0);
+  const initialSeedUrlRef = useRef<string | null>(null);
+  const [pendingRecoveryLink, setPendingRecoveryLink] =
+    useState<PendingRecoveryDeepLink | null>(() => {
+      try {
+        const syncUrl = typeof Linking.getLinkingURL === 'function' ? Linking.getLinkingURL() : null;
+        if (isPasswordRecoveryDeepLink(syncUrl)) {
+          recoverySeqRef.current = 1;
+          initialSeedUrlRef.current = syncUrl;
+          return { id: 1, url: syncUrl };
+        }
+      } catch {
+        // Ignore unavailable native linking module in non-native environments
+      }
+      return null;
+    });
+
+  const consumePendingRecoveryLink = useCallback((id: number) => {
+    setPendingRecoveryLink((prev) => (prev && prev.id === id ? null : prev));
+  }, []);
+
+  // Capture both cold-start and warm onNewIntent recovery deep links at app root
+  // BEFORE ResetPasswordScreen mounts (avoiding Expo Router consuming the URL event first).
+  useEffect(() => {
+    let isMounted = true;
+
+    if (typeof Linking.getInitialURL === 'function') {
+      void Linking.getInitialURL()
+        .then((initialUrl) => {
+          if (
+            !isMounted ||
+            !isPasswordRecoveryDeepLink(initialUrl) ||
+            initialUrl === initialSeedUrlRef.current
+          ) {
+            return;
+          }
+          initialSeedUrlRef.current = initialUrl;
+          recoverySeqRef.current += 1;
+          setPendingRecoveryLink({ id: recoverySeqRef.current, url: initialUrl });
+        })
+        .catch(() => undefined);
+    }
+
+    if (typeof Linking.addEventListener !== 'function') {
+      return () => {
+        isMounted = false;
+      };
+    }
+
+    const subscription = Linking.addEventListener('url', (event) => {
+      if (!isMounted || !isPasswordRecoveryDeepLink(event?.url)) {
+        return;
+      }
+      recoverySeqRef.current += 1;
+      setPendingRecoveryLink({ id: recoverySeqRef.current, url: event.url });
+    });
+
+    return () => {
+      isMounted = false;
+      subscription?.remove();
+    };
+  }, []);
 
   const dismissRevocationNotice = useCallback(() => {
     setRevocationNotice(null);
@@ -314,8 +385,10 @@ export function AppProvider({ children }: { readonly children: React.ReactNode }
       isDemoMode,
       demoRecoveryLink: isDemoMode ? DEMO_RECOVERY_URL : null,
       demoSampleInviteCode: isDemoMode ? DEMO_SAMPLE_INVITE_CODE : null,
+      pendingRecoveryLink,
       configError,
       revocationNotice,
+      consumePendingRecoveryLink,
       dismissRevocationNotice,
       handleHouseholdError,
       enableDemoMode,
@@ -337,8 +410,10 @@ export function AppProvider({ children }: { readonly children: React.ReactNode }
       household,
       isInitializing,
       isDemoMode,
+      pendingRecoveryLink,
       configError,
       revocationNotice,
+      consumePendingRecoveryLink,
       dismissRevocationNotice,
       handleHouseholdError,
       enableDemoMode,

@@ -21,6 +21,8 @@ export interface AuthRedirectUrls {
 
 const RECOVERY_LINK_INVALID_MESSAGE =
   'El enlace venció o no es válido. Pedí uno nuevo desde "Olvidé mi contraseña".';
+const RECOVERY_LINK_EXPIRED_MESSAGE =
+  'Este enlace de recuperación ya fue usado o venció. Pedí uno nuevo desde "Olvidé mi contraseña".';
 const RATE_LIMITED_MESSAGE =
   'Pediste muchos correos seguidos. Esperá unos minutos e intentá de nuevo.';
 
@@ -149,14 +151,35 @@ export class SupabaseAuthAdapter implements AuthPort {
   async startPasswordRecovery(recoveryUrl: string): Promise<void> {
     const parsed = parseRecoveryLink(recoveryUrl);
     if (parsed.kind === 'invalid') {
-      throw new ValidationError(RECOVERY_LINK_INVALID_MESSAGE, 'RECOVERY_LINK_INVALID', {
-        reason: parsed.reason,
-      });
+      throw new ValidationError(
+        parsed.reason === 'expired' ? RECOVERY_LINK_EXPIRED_MESSAGE : RECOVERY_LINK_INVALID_MESSAGE,
+        'RECOVERY_LINK_INVALID',
+        { reason: parsed.reason },
+      );
     }
 
-    const { error } = await this.supabase.auth.setSession({
-      access_token: parsed.accessToken,
-      refresh_token: parsed.refreshToken,
+    if (parsed.kind === 'tokens') {
+      const { error } = await this.supabase.auth.setSession({
+        access_token: parsed.accessToken,
+        refresh_token: parsed.refreshToken,
+      });
+      if (error) {
+        throw new ValidationError(RECOVERY_LINK_INVALID_MESSAGE, 'RECOVERY_LINK_INVALID');
+      }
+      return;
+    }
+
+    if (parsed.kind === 'pkce') {
+      const { error } = await this.supabase.auth.exchangeCodeForSession(parsed.code);
+      if (error) {
+        throw new ValidationError(RECOVERY_LINK_INVALID_MESSAGE, 'RECOVERY_LINK_INVALID');
+      }
+      return;
+    }
+
+    const { error } = await this.supabase.auth.verifyOtp({
+      token_hash: parsed.tokenHash,
+      type: 'recovery',
     });
     if (error) {
       throw new ValidationError(RECOVERY_LINK_INVALID_MESSAGE, 'RECOVERY_LINK_INVALID');

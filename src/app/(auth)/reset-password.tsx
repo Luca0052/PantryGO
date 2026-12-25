@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import * as Linking from 'expo-linking';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { isPasswordRecoveryDeepLink } from '../../infrastructure/supabase/recoveryLink';
 import { Button } from '../../presentation/components/ui/Button';
 import { ErrorBanner } from '../../presentation/components/ui/ErrorBanner';
 import { TextField } from '../../presentation/components/ui/TextField';
@@ -22,30 +23,83 @@ import { colors, radii, spacing, typography } from '../../presentation/theme/tok
 
 const LINK_WAIT_MS = 1500;
 
+let lastConsumedNativeLinkingUrl: string | null = null;
+
+export function resetConsumedNativeLinkingUrlForTests(): void {
+  lastConsumedNativeLinkingUrl = null;
+}
+
 type RecoveryPhase =
   | { readonly kind: 'checking' }
   | { readonly kind: 'ready' }
   | { readonly kind: 'invalid'; readonly message: string };
 
+interface RecoveryCandidate {
+  readonly key: string;
+  readonly url: string;
+  readonly pendingId: number | null;
+  readonly markNativeUrl?: string;
+}
+
 export default function ResetPasswordScreen(): React.JSX.Element {
   useBlockHardwareBack();
-  const { beginPasswordRecovery, completePasswordReset } = useAppContext();
+  const {
+    beginPasswordRecovery,
+    completePasswordReset,
+    pendingRecoveryLink,
+    consumePendingRecoveryLink,
+  } = useAppContext();
   const router = useRouter();
   const layout = useResponsiveLayout();
   const { link } = useLocalSearchParams<{ link?: string }>();
-  const linkingUrl = Linking.useURL();
-  const recoveryUrl = link ?? linkingUrl;
+  const expoLinkingUrl =
+    typeof Linking.useLinkingURL === 'function' ? Linking.useLinkingURL() : null;
 
   const [phase, setPhase] = useState<RecoveryPhase>({ kind: 'checking' });
   const [newPassword, setNewPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  // A recovery link carries a one-time refresh token: it must be consumed only once.
-  const consumedUrl = useRef<string | null>(null);
+  // A recovery link carries a one-time refresh token: each incoming link must be consumed only once.
+  const consumedKeyRef = useRef<string | null>(null);
+  const mountedRef = useRef(true);
+  const activeRequestIdRef = useRef(0);
 
   useEffect(() => {
-    if (recoveryUrl === null) {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let candidate: RecoveryCandidate | null = null;
+
+    if (typeof link === 'string' && link.trim().length > 0) {
+      candidate = { key: `param:${link}`, url: link, pendingId: null };
+    } else if (pendingRecoveryLink !== null) {
+      candidate = {
+        key: `pending:${pendingRecoveryLink.id}`,
+        url: pendingRecoveryLink.url,
+        pendingId: pendingRecoveryLink.id,
+        markNativeUrl: pendingRecoveryLink.url,
+      };
+    } else if (
+      isPasswordRecoveryDeepLink(expoLinkingUrl) &&
+      expoLinkingUrl !== lastConsumedNativeLinkingUrl
+    ) {
+      candidate = {
+        key: `native:${expoLinkingUrl}`,
+        url: expoLinkingUrl,
+        pendingId: null,
+        markNativeUrl: expoLinkingUrl,
+      };
+    }
+
+    if (candidate === null) {
+      if (consumedKeyRef.current !== null) {
+        return undefined;
+      }
       const timer = setTimeout(() => {
         beginPasswordRecovery(null).catch((error) =>
           setPhase({ kind: 'invalid', message: presentErrorMessage(error) }),
@@ -54,16 +108,43 @@ export default function ResetPasswordScreen(): React.JSX.Element {
       return () => clearTimeout(timer);
     }
 
-    if (consumedUrl.current === recoveryUrl) {
-      return;
+    if (consumedKeyRef.current === candidate.key) {
+      return undefined;
     }
-    consumedUrl.current = recoveryUrl;
 
-    beginPasswordRecovery(recoveryUrl)
-      .then(() => setPhase({ kind: 'ready' }))
-      .catch((error) => setPhase({ kind: 'invalid', message: presentErrorMessage(error) }));
+    consumedKeyRef.current = candidate.key;
+    if (candidate.pendingId !== null) {
+      consumePendingRecoveryLink(candidate.pendingId);
+    }
+    if (candidate.markNativeUrl) {
+      lastConsumedNativeLinkingUrl = candidate.markNativeUrl;
+    }
+
+    const requestId = activeRequestIdRef.current + 1;
+    activeRequestIdRef.current = requestId;
+    setPhase({ kind: 'checking' });
+    setErrorMessage(null);
+
+    beginPasswordRecovery(candidate.url)
+      .then(() => {
+        if (mountedRef.current && activeRequestIdRef.current === requestId) {
+          setPhase({ kind: 'ready' });
+        }
+      })
+      .catch((error) => {
+        if (mountedRef.current && activeRequestIdRef.current === requestId) {
+          setPhase({ kind: 'invalid', message: presentErrorMessage(error) });
+        }
+      });
+
     return undefined;
-  }, [recoveryUrl, beginPasswordRecovery]);
+  }, [
+    link,
+    pendingRecoveryLink,
+    expoLinkingUrl,
+    beginPasswordRecovery,
+    consumePendingRecoveryLink,
+  ]);
 
   const handleSave = async (): Promise<void> => {
     setErrorMessage(null);
@@ -82,7 +163,7 @@ export default function ResetPasswordScreen(): React.JSX.Element {
     return (
       <View style={styles.center}>
         <ActivityIndicator size="large" color={colors.primary} />
-        <Text style={styles.help}>Verificando el enlace...</Text>
+        <Text style={styles.checkingText}>Verificando el enlace...</Text>
       </View>
     );
   }
@@ -128,36 +209,36 @@ export default function ResetPasswordScreen(): React.JSX.Element {
         <View style={[styles.inner, { maxWidth: layout.formMaxWidth }]}>
           <Text style={styles.title}>{esAR.auth.resetTitle}</Text>
 
-        <ErrorBanner message={errorMessage} />
+          <ErrorBanner message={errorMessage} />
 
-        <TextField
-          label={esAR.auth.newPasswordLabel}
-          secureTextEntry
-          placeholder="Mínimo 8 caracteres"
-          value={newPassword}
-          onChangeText={setNewPassword}
-        />
+          <TextField
+            label={esAR.auth.newPasswordLabel}
+            secureTextEntry
+            placeholder="Mínimo 8 caracteres"
+            value={newPassword}
+            onChangeText={setNewPassword}
+          />
 
-        <TextField
-          label={esAR.auth.confirmPasswordLabel}
-          secureTextEntry
-          placeholder="Repetí la contraseña"
-          value={confirmation}
-          onChangeText={setConfirmation}
-        />
+          <TextField
+            label={esAR.auth.confirmPasswordLabel}
+            secureTextEntry
+            placeholder="Repetí la contraseña"
+            value={confirmation}
+            onChangeText={setConfirmation}
+          />
 
-        <Button
-          label={esAR.auth.resetAction}
-          loading={isSubmitting}
-          onPress={() => void handleSave()}
-        />
+          <Button
+            label={esAR.auth.resetAction}
+            loading={isSubmitting}
+            onPress={() => void handleSave()}
+          />
 
-        <Button
-          label={esAR.auth.backToLogin}
-          variant="ghost"
-          onPress={() => router.replace('/(auth)/login')}
-          style={styles.secondaryAction}
-        />
+          <Button
+            label={esAR.auth.backToLogin}
+            variant="ghost"
+            onPress={() => router.replace('/(auth)/login')}
+            style={styles.secondaryAction}
+          />
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -203,6 +284,13 @@ const styles = StyleSheet.create({
   help: {
     fontSize: typography.caption,
     color: colors.textSecondary,
+  },
+  checkingText: {
+    width: '100%',
+    textAlign: 'center',
+    fontSize: typography.caption,
+    color: colors.textSecondary,
+    paddingHorizontal: spacing.md,
   },
   secondaryAction: {
     marginTop: spacing.md,
