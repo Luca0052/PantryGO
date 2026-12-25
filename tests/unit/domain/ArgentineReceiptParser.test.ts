@@ -1375,4 +1375,299 @@ describe('ArgentineReceiptParser', () => {
       price: 18000,
     });
   });
+
+  it('should_parse_real_device_two_ticket_batch_carrefour_plus_easy_without_truncating_photo_2_or_leaking_thumbnails', () => {
+    // Arrange: Exact ML Kit OCR text captured on Android (Photo 1 = Carrefour, Photo 2 = Easy Palermo + Google Images thumbnails)
+    const photo1Carrefour: OcrReceiptObservation = {
+      fullText: [
+        '7.96',
+        ') nfobae',
+        '015 SAN MHARTIN',
+        'AV.SAN MARTIN 420',
+        'INC SA  CUIT Nro:30-68731043-4',
+        'I8CN 30-68731043-4',
+        'Intcto acttvtdsd comerctal: 11/30/ 1995',
+        'ORIENTACIDN AL CONSUMIDOR',
+        'SAN NARTIN',
+        'CELU 11-6655-7030 / 0-S00-666-1518',
+        'IVA RESPONSABLE INSCRIPTO',
+        'FACTURA B (Cod.006)',
+        'P.V. Nro.14335  Nro T. 00142012',
+        'Fecha 06/11/24  Hora 16:05:47',
+        'Caje 0012  Cajero/a: ANALIA MAR',
+        'MINES CESAR',
+        'AV. SAN JUAN 3145 3C',
+        'DNI: 98765432',
+        'Consumtdor final',
+        'Bebidas',
+        'GASEOSA COLA REGULAR coCA COLA LATA X 35',
+        '1x 1500,00 (21.005)-(16.37%]  1500.00',
+        '7790895000232',
+        'CERVEZA DUNKEL MECKLENBURGERX 500 CC',
+        '1x 1190,00 (21.00ON)-[15.30]  1190.00',
+        '4015042111214',
+        'SUBTOTAL SIN DESCUENTOS  $ 2690,00',
+        'TOTAL  2690.00',
+        'REGIMEN DE TRANSPARENCIA FISCAL AL CONSUMIDOR',
+        'IVA Contenido  427.59',
+        'Pago EFECTIVO  $ 2690,00',
+        'FACTURA ELECTRONICA',
+        'CAE 74454216986289  Vto: 16/11/24',
+      ].join('\n'),
+      lines: [],
+    };
+
+    const photo2Easy: OcrReceiptObservation = {
+      fullText: [
+        '2.35',
+        'Clarin.com  X',
+        'easy',
+        'Cenoosud',
+        'EASY PALERMO',
+        '0D S.A,',
+        'ACOM  30 o0360763 - IIBE - CH: 902-30590360763',
+        'A.BA.  Bullrich 345',
+        'IVA RESPONSABLE INSCRIP10',
+        '29  NRO.COMP: 08353-00124170  Orga',
+        'NBh024 15:43: 49',
+        'U.TICKET: 144  PAIERO: 417961',
+        'COND  CONTADO',
+        'FACTURA B',
+        'ORIGINAL (Cod, 006)',
+        'Consumidor Final',
+        'CAJA PLASTICA PARA ZAPATOS X3 (21,00)',
+        '4x9.900,007 7791231103174  39.600,00',
+        'OFF! FAMILY AEROSOL 165ML (21,00)  12.990,00',
+        '2x6,495,00 / 7790520009494',
+        'POQ SET 8 COLGADORES MADERA GRADO C. (2o0',
+        '1x11.995,00 / 2082004201414',
+        'SUBTOTAL SIN DESCUENTOS  64.585,00',
+        'TOTAL  64.585,00',
+        'REGIMEN DE TRANSPARENCIA FISCAL AL CONSUMIDOR',
+        '(LEY 27.743)  11.208,97',
+        'VISA GALICIA',
+        '< Compartir  Guardar',
+        'JA PLASTICA PARA ZAPATOS X3 (21.00)  GRIENTACTON AL CONSLUMIDOR',
+        '4x9.900, 007  791231103174  39,600,00  SAN HARTIN',
+        'BAMTLY AERSL I(21,00)  12.590,00  CELL 11-6E55-7030 / 0-800-666-1518',
+      ].join('\n'),
+      lines: [],
+    };
+
+    // Act
+    const parsed = parseArgentineReceiptFromMultiOcr([photo1Carrefour, photo2Easy]);
+
+    // Assert
+    expect(parsed.merchant).toBe('Carrefour + Easy');
+    expect(parsed.purchaseDate).toBe('2024-11-06');
+    expect(parsed.items).toHaveLength(5);
+    expect(parsed.items[0]).toMatchObject({
+      name: 'Gaseosa cola regular Coca Cola lata',
+      barcode: '7790895000232',
+      quantity: 1,
+      price: 1500,
+    });
+    expect(parsed.items[1]).toMatchObject({
+      name: 'Cerveza dunkel Mecklenburger 500ml',
+      barcode: '4015042111214',
+      quantity: 1,
+      price: 1190,
+    });
+    expect(parsed.items[2]).toMatchObject({
+      name: 'Caja plastica para zapatos x3',
+      barcode: '7791231103174',
+      quantity: 4,
+      price: 39600,
+    });
+    expect(parsed.items[3]).toMatchObject({
+      name: 'Off! family aerosol 165ml',
+      barcode: '7790520009494',
+      quantity: 2,
+      price: 12990,
+    });
+    expect(parsed.items[4]).toMatchObject({
+      name: 'Poq set 8 colgadores madera grado c',
+      barcode: '2082004201414',
+      quantity: 1,
+      price: 11995,
+    });
+  });
+
+  it('should_parse_real_device_two_ticket_batch_la_florida_plus_carrefour_ignoring_status_bar_and_thumbnails', () => {
+    // Arrange: Exact ML Kit OCR text captured on Android (Photo 1 = Sup. La Florida + thumbnails, Photo 2 = Carrefour)
+    const photo1LaFlorida: OcrReceiptObservation = {
+      fullText: [
+        '29.2',
+        'x) X  X',
+        'SuP.La Florida',
+        'J.8.fernaniez 1236-San Isidro-fcia.Bs.As',
+        '0137',
+        'Fecha: 14-02-98  Hora :21:09',
+        'Caja : 004  Ticket : 91 Oper : 94',
+        '25167  CAREOH  $ 2.39',
+        '4740012603 MNA ATR SENSOR  $ 4.89',
+        '779043000231 CHOMP CRMA FRIGOR  $ 3.89',
+        '779392201020 FINDAPOY ERICK  $ 1.19',
+        '779460000323 CHIPITS TERRAEUSI  $ 0.74',
+        '779004008745 TENTALIGHT  $ 1.14',
+        '21598500000 0.428 X $ 15.33',
+        'SALCHICHA MERCEDI  $ 6.56',
+        '779181342141 P.D/TOROS PHLO LI  $ 1.45',
+        '779089500146 C0CA COLA  $ 1.79',
+        '2271870000 1.174 X$ 5.79',
+        'COLITA EXFORTACIO  $ 6.80',
+        '22405900000 1.152 X $3.29',
+        'TOHATITO SELECC N  $ 3.79',
+        '779394049502 YOGUR BB ENT L.SR  $3.15',
+        '570130424I25 PASTILLA EMCENCID  $4.99',
+        '779594061100 LECHE DESC L.SRVS  $ 0.79',
+        '79394025001 YOGUR DES BTD SER  $0.99',
+        'T79698900071 PAN DIET BIMBO  $ 1.65',
+        'TOTAL  $  46.20',
+        'Nastercard  $ 46.20',
+        'Muchas Gracias Por Su Preferencia',
+        'A CONSLIMIDOR FINAL',
+        '< Compartir  A Guardar',
+        '0,665 x 11599,90',
+        'CUADRIL NOVILL LTO X KG  7713. 93',
+      ].join('\n'),
+      lines: [],
+    };
+    const photo2Carrefour: OcrReceiptObservation = {
+      fullText: [
+        'INC SA  CUIT Nro:30-68731043-4',
+        'Fecha 06/11/24  Hora 16:05:47',
+        'GASEOSA COLA REGULAR coCA COLA LATA X 35',
+        '1x 1500,00 (21.005)-(16.37%]  1500.00',
+        '7790895000232',
+        'CERVEZA DUNKEL MECKLENBURGERX 500 CC',
+        '1x 1190,00 (21.00ON)-[15.30]  1190.00',
+        '4015042111214',
+        'TOTAL  2690.00',
+      ].join('\n'),
+      lines: [],
+    };
+
+    // Act
+    const parsed = parseArgentineReceiptFromMultiOcr([photo1LaFlorida, photo2Carrefour]);
+
+    // Assert
+    expect(parsed.merchant).toBe('SuP.La Florida + Carrefour');
+    expect(parsed.items).toHaveLength(18);
+    expect(parsed.items[12]).toMatchObject({ name: 'Pastilla encendido', price: 4.99 });
+    expect(parsed.items[16]).toMatchObject({
+      name: 'Gaseosa cola regular Coca Cola lata',
+      price: 1500,
+    });
+    expect(parsed.items[17]).toMatchObject({
+      name: 'Cerveza dunkel Mecklenburger 500ml',
+      price: 1190,
+    });
+  });
+
+  it('should_deduplicate_large_overlaps_strip_mid_seam_screenshot_chrome_and_pair_split_items_across_3_slices', () => {
+    // Arrange: Single 16-item receipt sliced into 3 uncropped phone screenshots with 14-row overlap (>12) + UI bars + split weighed item
+    const slice1: OcrReceiptObservation = {
+      fullText: [
+        '10:37  VoWiFi',
+        'SuP.La Florida',
+        'Fecha: 14-02-98  Hora :21:09',
+        '25167  CAREOH  $ 2.39',
+        '4740012603 MNA ATR SENSOR  $ 4.89',
+        '779043000231 CHOMP CRMA FRIGOR  $ 3.89',
+        '779392201020 FINDAPOY ERICK  $ 1.19',
+        '779460000323 CHIPITS TERRAEUSI  $ 0.74',
+        '779004008745 TENTALIGHT  $ 1.14',
+        '21598500000 0.428 X $ 15.33',
+        'SALCHICHA MERCEDI  $ 6.56',
+        '779181342141 P.D/TOROS PHLO LI  $ 1.45',
+        '779089500146 C0CA COLA  $ 1.79',
+        '2271870000 1.174 X$ 5.79',
+        'COLITA EXFORTACIO  $ 6.80',
+        '< Compartir  Guardar',
+      ].join('\n'),
+      lines: [],
+    };
+    const slice2: OcrReceiptObservation = {
+      fullText: [
+        '10:37  VoWiFi',
+        '779043000231 CHOMP CRMA FRIGOR  $ 3.89',
+        '779392201020 FINDAPOY ERICK  $ 1.19',
+        '779460000323 CHIPITS TERRAEUSI  $ 0.74',
+        '779004008745 TENTALIGHT  $ 1.14',
+        '21598500000 0.428 X $ 15.33',
+        'SALCHICHA MERCEDI  $ 6.56',
+        '779181342141 P.D/TOROS PHLO LI  $ 1.45',
+        '779089500146 C0CA COLA  $ 1.79',
+        '2271870000 1.174 X$ 5.79',
+        'COLITA EXFORTACIO  $ 6.80',
+        '22405900000 1.152 X $3.29',
+      ].join('\n'),
+      lines: [],
+    };
+    const slice3: OcrReceiptObservation = {
+      fullText: [
+        'TOHATITO SELECC N  $ 3.79',
+        '779394049502 YOGUR BB ENT L.SR  $3.15',
+        '570130424I25 PASTILLA EMCENCID  $4.99',
+        '779594061100 LECHE DESC L.SRVS  $ 0.79',
+        '79394025001 YOGUR DES BTD SER  $0.99',
+        'T79698900071 PAN DIET BIMBO  $ 1.65',
+        'TOTAL  $  46.20',
+      ].join('\n'),
+      lines: [],
+    };
+
+    // Act
+    const parsed = parseArgentineReceiptFromMultiOcr([slice1, slice2, slice3]);
+
+    // Assert: 16/16 exact items, zero duplicates despite 10-item (14-row) overlap & split weighed item
+    expect(parsed.items).toHaveLength(16);
+    const totalSum =
+      Math.round(parsed.items.reduce((acc, item) => acc + (item.price ?? 0), 0) * 100) / 100;
+    expect(totalSum).toBe(46.2);
+    expect(parsed.items[10]).toMatchObject({
+      name: 'Tomatito selección n',
+      quantity: 1.152,
+      unit: 'kg',
+      price: 3.79,
+    });
+  });
+
+  it('should_not_duplicate_items_when_photo_2_re_captures_overlapping_bottom_plus_total_and_card_slip', () => {
+    // Arrange: Photo 1 already reached TOTAL; Photo 2 overlaps last 3 items + TOTAL + payment slip
+    const photo1: OcrReceiptObservation = {
+      fullText: [
+        'CARREFOUR',
+        'Fecha 15/06/2025',
+        'LECHE ENT L.SR 1L   1.550,00',
+        'ARROZ GALLO ORO 1KG   2.100,00',
+        'ACEITE NATURA 900ML   2.900,00',
+        'YERBA PLAYADITO 500G   2.500,00',
+        'PAN LACTAL BIMBO   1.200,00',
+        'TOTAL   10.250,00',
+      ].join('\n'),
+      lines: [],
+    };
+    const photo2: OcrReceiptObservation = {
+      fullText: [
+        'ACEITE NATURA 900ML   2.900,00',
+        'YERBA PLAYADITO 500G   2.500,00',
+        'PAN LACTAL BIMBO   1.200,00',
+        'TOTAL   10.250,00',
+        'VISA DEBITO   10.250,00',
+        'GRACIAS POR SU COMPRA',
+      ].join('\n'),
+      lines: [],
+    };
+
+    // Act
+    const parsed = parseArgentineReceiptFromMultiOcr([photo1, photo2]);
+
+    // Assert
+    expect(parsed.items).toHaveLength(5);
+    const totalSum =
+      Math.round(parsed.items.reduce((acc, item) => acc + (item.price ?? 0), 0) * 100) / 100;
+    expect(totalSum).toBe(10250);
+  });
 });

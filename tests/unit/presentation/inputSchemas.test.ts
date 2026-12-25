@@ -3,6 +3,7 @@ import {
   MAX_RECEIPT_IMAGES_PER_SCAN,
 } from '../../../src/domain/constants/pantryConstants';
 import { ValidationError } from '../../../src/domain/errors/AppError';
+import { presentErrorMessage } from '../../../src/presentation/errors/presentError';
 import {
   inventoryFormSchema,
   multiReceiptCaptureSchema,
@@ -93,5 +94,13 @@ describe('Presentation input validation schemas', () => {
         Array.from({ length: MAX_RECEIPT_IMAGES_PER_SCAN + 1 }, () => validPhoto),
       ),
     ).toThrow(ValidationError);
+  });
+
+  it('should_mask_raw_js_runtime_errors_with_friendly_spanish_message', () => {
+    // Arrange & Act & Assert
+    expect(presentErrorMessage(new TypeError('undefined is not a function'))).toBe(
+      'Ocurrió un error técnico inesperado. Intentá nuevamente.',
+    );
+    expect(presentErrorMessage(new ValidationError('Imagen inválida.'))).toBe('Imagen inválida.');
   });
 });

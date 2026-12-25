@@ -59,6 +59,80 @@ export function arrayBufferToBase64(buffer: ArrayBuffer): string {
   return chunks.join('');
 }
 
+interface ReactNativeCompatibleBlob {
+  readonly arrayBuffer?: () => Promise<ArrayBuffer>;
+  readonly close?: () => void;
+}
+
+interface MinimalFileReaderInstance {
+  result: string | ArrayBuffer | null;
+  error: unknown;
+  onload: (() => void) | null;
+  onerror: (() => void) | null;
+  readAsDataURL(blob: Blob): void;
+}
+
+interface MinimalFileReaderConstructor {
+  new (): MinimalFileReaderInstance;
+}
+
+interface MinimalResponseConstructor {
+  new (body: Blob): { arrayBuffer(): Promise<ArrayBuffer> };
+}
+
+export async function blobToBase64(fileBlob: Blob): Promise<string> {
+  const compatBlob = fileBlob as unknown as ReactNativeCompatibleBlob;
+  try {
+    if (typeof compatBlob.arrayBuffer === 'function') {
+      const buffer = await compatBlob.arrayBuffer.call(fileBlob);
+      return arrayBufferToBase64(buffer);
+    }
+
+    const globalObj = globalThis as unknown as {
+      readonly FileReader?: MinimalFileReaderConstructor;
+      readonly Response?: MinimalResponseConstructor;
+    };
+
+    if (typeof globalObj.FileReader === 'function') {
+      const FileReaderCtor = globalObj.FileReader;
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReaderCtor();
+        reader.onload = () => {
+          if (typeof reader.result === 'string') {
+            resolve(reader.result);
+          } else {
+            reject(new Error('EMPTY_FILEREADER_RESULT'));
+          }
+        };
+        reader.onerror = () => {
+          reject(reader.error ?? new Error('FILEREADER_READ_ERROR'));
+        };
+        reader.readAsDataURL(fileBlob);
+      });
+      const commaIdx = dataUrl.indexOf(',');
+      const rawBase64 = (commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl).trim();
+      if (rawBase64.length > 0) {
+        return rawBase64;
+      }
+    }
+
+    if (typeof globalObj.Response === 'function') {
+      const buffer = await new globalObj.Response(fileBlob).arrayBuffer();
+      return arrayBufferToBase64(buffer);
+    }
+
+    throw new Error('UNSUPPORTED_BLOB_READER');
+  } finally {
+    if (typeof compatBlob.close === 'function') {
+      try {
+        compatBlob.close();
+      } catch {
+        // Ignore cleanup errors on already-closed blobs
+      }
+    }
+  }
+}
+
 interface ReceiptLookupRow {
   readonly id: string;
   readonly household_id: string;
@@ -285,7 +359,16 @@ export class OnDeviceMlKitReceiptParserAdapter implements ReceiptParserPort {
       );
     }
 
-    const buffer = await fileBlob.arrayBuffer();
-    return this.ocrEngine.recognizeFromBase64(arrayBufferToBase64(buffer));
+    let base64Payload: string;
+    try {
+      base64Payload = await blobToBase64(fileBlob);
+    } catch (decodeError) {
+      throw new ExternalServiceError(
+        'No pudimos decodificar la imagen guardada del ticket.',
+        'STORAGE_BLOB_DECODE_FAILED',
+        decodeError,
+      );
+    }
+    return this.ocrEngine.recognizeFromBase64(base64Payload);
   }
 }

@@ -313,4 +313,124 @@ describe('OnDeviceMlKitReceiptParserAdapter', () => {
     });
     expect(insertedRows).toHaveLength(2);
   });
+
+  it('should_retry_multi_photo_receipt_using_filereader_when_react_native_blob_lacks_arrayBuffer', async () => {
+    // Arrange: Simulate React Native Blob (NO .arrayBuffer method, WITH .close()) + FileReader.readAsDataURL
+    const closeSpy1 = jest.fn();
+    const closeSpy2 = jest.fn();
+    const rnBlob1 = { size: 4, type: 'image/jpeg', close: closeSpy1, __fakeBase64: 'UDE=' };
+    const rnBlob2 = { size: 4, type: 'image/jpeg', close: closeSpy2, __fakeBase64: 'UDI=' };
+
+    const downloadCalls: string[] = [];
+    const insertedRows: unknown[] = [];
+    const mockClient = {
+      functions: { invoke: jest.fn() },
+      storage: {
+        from: () => ({
+          download: jest.fn(async (path: string) => {
+            downloadCalls.push(path);
+            return {
+              data: path.endsWith('-p1.jpg') ? rnBlob1 : rnBlob2,
+              error: null,
+            };
+          }),
+        }),
+      },
+      from: (table: string) => {
+        if (table === 'receipts') {
+          return {
+            select: () => ({
+              eq: () => ({
+                eq: () => ({
+                  maybeSingle: async () => ({
+                    data: {
+                      id: 'rcpt-rn',
+                      household_id: 'hh-1',
+                      storage_path: 'hh-1/rcpt-rn-p1.jpg\nhh-1/rcpt-rn-p2.jpg',
+                      status: 'failed',
+                    },
+                    error: null,
+                  }),
+                }),
+              }),
+            }),
+            update: () => ({
+              eq: () => ({
+                eq: async () => ({ error: null }),
+              }),
+            }),
+          };
+        }
+        if (table === 'receipt_items') {
+          return {
+            delete: () => ({ eq: async () => ({ error: null }) }),
+            insert: async (rows: unknown[]) => {
+              insertedRows.push(...rows);
+              return { error: null };
+            },
+          };
+        }
+        throw new Error(`Unexpected table: ${table}`);
+      },
+    } as unknown as SupabaseClient;
+
+    const globalAny = globalThis as unknown as { FileReader?: unknown };
+    const originalFileReader = globalAny.FileReader;
+    class MockReactNativeFileReader {
+      result: string | null = null;
+      error: Error | null = null;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+
+      readAsDataURL(blob: { __fakeBase64?: string }): void {
+        setTimeout(() => {
+          this.result = `data:image/jpeg;base64,${blob.__fakeBase64 ?? ''}`;
+          this.onload?.();
+        }, 0);
+      }
+    }
+    globalAny.FileReader = MockReactNativeFileReader;
+
+    const base64Order: string[] = [];
+    const ocrEngine: MlKitOcrEnginePort = {
+      isAvailable: () => true,
+      recognizeFromUri: jest.fn(),
+      recognizeFromBase64: jest.fn(async (b64: string) => {
+        base64Order.push(b64);
+        if (b64 === 'UDE=') {
+          return {
+            fullText:
+              'CARREFOUR\nGASEOSA COLA REGULAR COCA COLA LATA X 35\n1x 1500,00 (21.00%)  1500.00\nTOTAL  1500.00',
+            lines: [],
+          };
+        }
+        return {
+          fullText:
+            'EASY PALERMO\nOFF! FAMILY AEROSOL 165ML (21,00)  12.990,00\n2x6,495,00 / 7790520009494\nTOTAL  12.990,00',
+          lines: [],
+        };
+      }),
+    };
+
+    try {
+      const adapter = new OnDeviceMlKitReceiptParserAdapter(mockClient, ocrEngine);
+
+      // Act
+      const result = await adapter.processUploadedReceipt('rcpt-rn', 'hh-1');
+
+      // Assert
+      expect(downloadCalls).toEqual(['hh-1/rcpt-rn-p1.jpg', 'hh-1/rcpt-rn-p2.jpg']);
+      expect(base64Order).toEqual(['UDE=', 'UDI=']);
+      expect(closeSpy1).toHaveBeenCalledTimes(1);
+      expect(closeSpy2).toHaveBeenCalledTimes(1);
+      expect(result).toEqual({
+        receiptId: 'rcpt-rn',
+        status: 'needs_review',
+        itemCount: 2,
+      });
+      expect(insertedRows).toHaveLength(2);
+    } finally {
+      globalAny.FileReader = originalFileReader;
+    }
+  });
 });

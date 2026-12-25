@@ -102,7 +102,7 @@ const KNOWN_ARGENTINE_CHAINS: ReadonlyArray<{ readonly pattern: RegExp; readonly
 ];
 
 const FOOTER_CUTOFF_REGEX =
-  /^(?:t\s*o\s*t\s*a\s*l(?:\s+a\s+pagar|\s+compra|\s+general|\s+neto)?\b|importe\s+total\b|regimen\s+de\s+transparencia|transparencia\s+fiscal|iva\s+contenido\b|otros\s+tributos\b|imp\.?\s*internos\b|impuestos\s+internos\b|los\s+impuestos\s+informados|pago\s+(?:efectivo|tarjeta|debito|credito|con\b)|suma\s+de\s+sus\s+pagos|forma\s+de\s+pago|medio\s+de\s+pago|factura\s+electronica\b|c\.?a\.?e\.?\s*:?\s*\d|detalle\s+de\s+ofertas|tot\.?\s*ahorr|productos\s*:\s*\d|art[i1]culos\s*:\s*\d|muchas\s+gracias|a\s+consl?u[i1]?m[ti1]?dor)/i;
+  /^(?:t\s*o\s*t\s*a\s*l(?:\s+a\s+pagar|\s+compra|\s+general|\s+neto)?\b|importe\s+total\b|regimen\s+de\s+transparencia|transparencia\s+fiscal|iva\s+contenido\b|otros\s+tributos\b|imp\.?\s*internos\b|impuestos\s+internos\b|los\s+impuestos\s+informados|pago\s+(?:efectivo|tarjeta|debito|credito|con\b)|suma\s+de\s+sus\s+pagos|forma\s+de\s+pago|medio\s+de\s+pago|c\.?a\.?e\.?\s*:?\s*\d|detalle\s+de\s+ofertas|tot\.?\s*ahorr|productos\s*:\s*\d|art[i1]culos\s*:\s*\d|muchas\s+gracias)/i;
 
 const FISCAL_OR_HEADER_PREFIX_REGEX =
   /^(?:c\.?u\.?i\.?[tl]\.?|ing\.?\s*brut|iibb\b|ibcm\b|iva\b|a\s+consumidor\s+final|consumidor\s+final|a\s+consl?u[i1]?m[ti1]?dor|responsable\s+inscripto|monotributo\b|orient(?:aci[o0]n|\.?)\s*al\s*cons|defensa\s+del?\s+cons|in[it]c[it]o\s+(?:de\s+)?act|factura\b|tique\b|ticket\b|original\b|duplicado\b|cod\.?\s*\d|comprobante\b|emisor\b|receptor\b|razon\s+social\b|apellido\s+y\s+nombre|domicilio\b|condicion\s+(?:iva|venta)|metodo\s+(?:de\s+)?pago|documento\s*:|comp\.?\s*nro|n(?:ro|o)\.?\s*(?:comp|ticket|fact|caja|transac|t\b|\d)|p\.?v\.?\s*(?:nro|\d|:)|punto\s+de\s+venta|cajero|caja\s*(?:nro\.?|n°|#|:)\s*\d*|caja\s+\d+\b|oper\s*:|mesa\s*:|mozo\s*:|cliente\s*:|productos\s*:\s*\d|art[i1]culos\s*:\s*\d|muchas\s+gracias|sucursal\b|fecha\b|hora\b|vencimiento\b|periodo\s*:|moneda\s*:|tipo\s+de\s+cambio|importes?\b|c\.?a\.?e\.?\b|vto\.?\s*cae|afip\b|arca\b|gracias\s+por|conserve\s+su|telef(?:ono)?\.?\s*:?|tel\.?\s*:?|celu\b|celular\b|0-?[8s]00|www\.|http|av\.?\s*[a-z]|avenida\s|calle\s|bvar\.?\s|bv\.?\s|ruta\s|c\.?p\.?\s*\d|caba\b|buenos\s+aires\b|argentina\b|reg\.?\s*nacional|cant\.?\s*(?:\/|\.)?\s*precio|cant\.?\s+desc|descripcion\s*(?:\(|importe)|articulos?\s+vendidos|d\.?n\.?i\.?\b)/i;
@@ -638,6 +638,7 @@ export function parseArgentinePrice(raw: string): number | null {
     .replace(/([.,])([0-9oO]{1,4})$/, (_, sep: string, dec: string) => {
       return `${sep}${dec.replace(/[oO]/g, '0')}`;
     })
+    .replace(/^(\d{1,3}),(\d{3}),(\d{1,4})$/, '$1.$2,$3')
     .trim();
 
   if (!cleaned || cleaned.startsWith('-') || cleaned.endsWith('-')) {
@@ -702,7 +703,9 @@ function parseStandaloneQuantityRow(
   }
 
   // OCR on Cencosud tickets occasionally reads "/" before an EAN barcode as "7" (e.g. "4x9.900,007 7791231103174")
+  // and occasionally reads a thousands dot as a comma (e.g. "2x6,495,00 / 7790520009494")
   let normalizedRow = rowText
+    .replace(/(^|[^0-9])(\d{1,3}),(\d{3}),(\d{2,4})(?![0-9])/g, '$1$2.$3,$4')
     .replace(/(,\s*\d{2})7(\s+\d{8,14}\b)/, '$1 /$2')
     // Collapse single OCR whitespace inside split 12-14 digit EAN barcodes (e.g. "/ 20820042014 14")
     .replace(/(\/\s*)(\d{5,12})\s+(\d{1,7})\b/, (full, slash: string, p1: string, p2: string) =>
@@ -883,7 +886,12 @@ function extractMerchant(rows: readonly StitchedReceiptRow[]): string | null {
     for (const chain of KNOWN_ARGENTINE_CHAINS) {
       if (chain.pattern.test(normalized) || chain.pattern.test(raw)) {
         const hasFiscalId = /\bcuit\b|\b\d{2}-\d{7,8}-\d\b/i.test(raw);
-        if (!hasFiscalId && raw.length <= 28 && !/\binc\s+s\.?a\.?\b/i.test(raw)) {
+        if (
+          !hasFiscalId &&
+          raw.length <= 28 &&
+          !/\binc\s+s\.?a\.?\b/i.test(raw) &&
+          raw !== raw.toLowerCase()
+        ) {
           return raw;
         }
         return chain.label;
@@ -899,6 +907,7 @@ function extractMerchant(rows: readonly StitchedReceiptRow[]): string | null {
     }
     const text = collapseSpacedUppercaseTitle(row.text);
     const normalized = normalizeProductName(text);
+    const meaningfulLetters = countLetters(text.replace(/(?:^|\s)[xX](?=\s|$|[)\]])/g, ' '));
     const nextRowText = rows[i + 1]?.text.trim() ?? '';
     const nextRowIsPricingOrBarcode =
       nextRowText.length > 0 &&
@@ -918,6 +927,7 @@ function extractMerchant(rows: readonly StitchedReceiptRow[]): string | null {
       text.length >= 3 &&
       text.length <= 40 &&
       countLetters(text) >= 3 &&
+      meaningfulLetters >= 3 &&
       !isHeaderOrFiscalNoise(text, normalized) &&
       !SUMMARY_OR_PAYMENT_REGEX.test(normalized) &&
       !TRAILING_PRICE_REGEX.test(text) &&
@@ -1044,7 +1054,7 @@ export function expandArgentineGroceryName(
 
   let cleaned = withoutLeadingCode
     .replace(/\(\s*(?:21|10[.,]5|27|0)(?:[.,]00?)?\s*%?\s*\)/gi, ' ')
-    .replace(/\(\s*[12][017s]\s*[.,]?\s*0\d?\s*$/i, ' ')
+    .replace(/\(\s*[12][017so]\s*[.,]?\s*[0o]\d?\s*$/i, ' ')
     .replace(/(?:^|\s)[,(]?\s*(?:21|10[.,]5|27)?[.,]00\s*\)\s*$/gi, ' ')
     .replace(/\bp\.?\s*d\s*[/.]\s*t(?:o)?ros\b/gi, 'Paso de los Toros')
     .replace(/\b(?:l\.?\s*sr[nv]s?|l\.?\s*sr|l\.?\s*ser)\b/gi, 'La Serenísima')
@@ -1065,7 +1075,7 @@ export function expandArgentineGroceryName(
     .replace(/\bpurezacon\b/gi, 'Pureza con')
     .replace(/\bnissinrame\s*n\b/gi, 'Nissin ramen')
     .replace(/\bketchupd\s*'fiesta\b/gi, "ketchup D'Fiesta")
-    .replace(/\b[fp]astilla\s+encen[cd]id[a-z]*\b/gi, 'pastilla encendido')
+    .replace(/\b[fp]astilla\s+e[nm]cen[cd]id[a-z]*\b/gi, 'pastilla encendido')
     .replace(/\bfindapoy(?:\s+erick)?\b/gi, (m) => (/erick/i.test(m) ? 'Pindapoy brick' : 'Pindapoy'))
     .replace(/\bex[fp]ortacio\b/gi, 'exportación')
     .replace(/\b(pomelo|pmlo|phlo)\s+li\b/gi, '$1 light')
@@ -1895,7 +1905,8 @@ export function parseArgentineReceiptFromOcr(
   return parseArgentineReceiptFromStitchedRows(stitched);
 }
 
-const MAX_MULTI_PHOTO_SEAM_WINDOW = 12;
+const MAX_MULTI_PHOTO_SEAM_WINDOW = 80;
+const MAX_MULTI_PHOTO_EDGE_DROP = 3;
 
 function normalizeSeamRowText(text: string): string {
   return normalizeProductName(text)
@@ -2013,28 +2024,57 @@ function trimEdgeSeparatorRows(rows: readonly StitchedReceiptRow[]): readonly St
   return rows.slice(start, end);
 }
 
-function mergeTwoPhotoRowStreams(
+interface SeamOverlapMatch {
+  readonly dropTail: number;
+  readonly dropHead: number;
+  readonly overlapLen: number;
+  readonly matchedCount: number;
+}
+
+function isSubstantiveSeamContentRow(row: StitchedReceiptRow): boolean {
+  const raw = row.text.trim();
+  if (!raw || isSeparatorOrEmpty(raw)) {
+    return false;
+  }
+  const normalized = normalizeProductName(raw);
+  if (!normalized || normalized.length < 3) {
+    return false;
+  }
+  if (
+    SECTION_CATEGORY_HEADERS.has(normalized) ||
+    isHeaderOrFiscalNoise(raw, normalized) ||
+    SUMMARY_OR_PAYMENT_REGEX.test(normalized) ||
+    FOOTER_CUTOFF_REGEX.test(normalized)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+const SEAM_OFFSETS: ReadonlyArray<readonly [number, number]> = (() => {
+  const pairs: Array<readonly [number, number]> = [];
+  for (let totalDrop = 0; totalDrop <= MAX_MULTI_PHOTO_EDGE_DROP * 2; totalDrop += 1) {
+    for (let dropTail = 0; dropTail <= MAX_MULTI_PHOTO_EDGE_DROP; dropTail += 1) {
+      const dropHead = totalDrop - dropTail;
+      if (dropHead >= 0 && dropHead <= MAX_MULTI_PHOTO_EDGE_DROP) {
+        pairs.push([dropTail, dropHead]);
+      }
+    }
+  }
+  return pairs;
+})();
+
+function findSeamOverlap(
   prevRows: readonly StitchedReceiptRow[],
   nextRows: readonly StitchedReceiptRow[],
-): readonly StitchedReceiptRow[] {
-  if (prevRows.length === 0) return nextRows;
-  if (nextRows.length === 0) return prevRows;
+): SeamOverlapMatch | null {
+  if (prevRows.length === 0 || nextRows.length === 0) {
+    return null;
+  }
 
-  const offsets: ReadonlyArray<readonly [number, number]> = [
-    [0, 0],
-    [1, 0],
-    [0, 1],
-    [1, 1],
-  ];
+  let bestMatch: SeamOverlapMatch | null = null;
 
-  let bestMatch: {
-    readonly dropTail: number;
-    readonly dropHead: number;
-    readonly overlapLen: number;
-    readonly matchedCount: number;
-  } | null = null;
-
-  for (const [dropTail, dropHead] of offsets) {
+  for (const [dropTail, dropHead] of SEAM_OFFSETS) {
     const maxK = Math.min(
       MAX_MULTI_PHOTO_SEAM_WINDOW,
       prevRows.length - dropTail,
@@ -2043,6 +2083,7 @@ function mergeTwoPhotoRowStreams(
     const minK = dropTail === 0 && dropHead === 0 ? 1 : 2;
     for (let k = maxK; k >= minK; k -= 1) {
       let matchedCount = 0;
+      let substantiveMatchedCount = 0;
       const flags: boolean[] = [];
       for (let j = 0; j < k; j += 1) {
         const rowA = prevRows[prevRows.length - dropTail - k + j]!;
@@ -2050,7 +2091,16 @@ function mergeTwoPhotoRowStreams(
         const allowEdge = j === 0 || j === k - 1;
         const eq = areSeamRowsEquivalent(rowA, rowB, allowEdge);
         flags.push(eq);
-        if (eq) matchedCount += 1;
+        if (eq) {
+          matchedCount += 1;
+          if (isSubstantiveSeamContentRow(rowA) || isSubstantiveSeamContentRow(rowB)) {
+            substantiveMatchedCount += 1;
+          }
+        }
+      }
+
+      if (substantiveMatchedCount === 0) {
+        continue;
       }
 
       if (k === 1) {
@@ -2087,11 +2137,18 @@ function mergeTwoPhotoRowStreams(
     }
   }
 
-  if (!bestMatch) {
-    return [...prevRows, ...nextRows];
-  }
+  return bestMatch;
+}
 
-  const { dropTail, dropHead, overlapLen } = bestMatch;
+function applySeamOverlap(
+  prevRows: readonly StitchedReceiptRow[],
+  nextRows: readonly StitchedReceiptRow[],
+  match: SeamOverlapMatch,
+): {
+  readonly mergedPrefixAndSeam: readonly StitchedReceiptRow[];
+  readonly suffixAfterSeam: readonly StitchedReceiptRow[];
+} {
+  const { dropTail, dropHead, overlapLen } = match;
   const prefix = prevRows.slice(0, prevRows.length - dropTail - overlapLen);
   const seam: StitchedReceiptRow[] = [];
   for (let j = 0; j < overlapLen; j += 1) {
@@ -2099,8 +2156,27 @@ function mergeTwoPhotoRowStreams(
     const rowB = nextRows[dropHead + j]!;
     seam.push(pickBetterSeamRow(rowA, rowB));
   }
-  const suffix = nextRows.slice(dropHead + overlapLen);
-  return [...prefix, ...seam, ...suffix];
+  const suffixAfterSeam = nextRows.slice(dropHead + overlapLen);
+  return {
+    mergedPrefixAndSeam: [...prefix, ...seam],
+    suffixAfterSeam,
+  };
+}
+
+function mergeTwoPhotoRowStreams(
+  prevRows: readonly StitchedReceiptRow[],
+  nextRows: readonly StitchedReceiptRow[],
+): readonly StitchedReceiptRow[] {
+  if (prevRows.length === 0) return nextRows;
+  if (nextRows.length === 0) return prevRows;
+
+  const bestMatch = findSeamOverlap(prevRows, nextRows);
+  if (!bestMatch) {
+    return [...prevRows, ...nextRows];
+  }
+
+  const { mergedPrefixAndSeam, suffixAfterSeam } = applySeamOverlap(prevRows, nextRows, bestMatch);
+  return [...mergedPrefixAndSeam, ...suffixAfterSeam];
 }
 
 export function mergeMultiPhotoStitchedRows(
@@ -2119,6 +2195,32 @@ export function mergeMultiPhotoStitchedRows(
   return merged;
 }
 
+interface InternalSegmentParseResult {
+  readonly parsed: LocalParsedReceipt;
+  readonly hitTerminalFooter: boolean;
+  readonly cutoffRowIndex: number;
+  readonly sawAfipTable: boolean;
+  readonly hasFinalAfipTotalOrCae: boolean;
+}
+
+function combineSegmentMerchants(segments: readonly LocalParsedReceipt[]): string | null {
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const seg of segments) {
+    const candidate = seg.merchant?.trim();
+    if (!candidate) {
+      continue;
+    }
+    const key = normalizeProductName(candidate);
+    if (!key || seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    unique.push(candidate);
+  }
+  return unique.length > 0 ? unique.join(' + ') : null;
+}
+
 export function parseArgentineReceiptFromMultiOcr(
   observations: readonly OcrReceiptObservation[],
 ): LocalParsedReceipt {
@@ -2135,14 +2237,115 @@ export function parseArgentineReceiptFromMultiOcr(
     return parseArgentineReceiptFromOcr(observations[0]!);
   }
 
-  const perPhotoRows = observations.map((obs) => stitchHorizontalRows(obs));
-  const mergedRows = mergeMultiPhotoStitchedRows(perPhotoRows);
-  return parseArgentineReceiptFromStitchedRows(mergedRows);
+  const nonEmptyPhotos = observations
+    .map((obs) => trimEdgeSeparatorRows(stitchHorizontalRows(obs)))
+    .filter((rows) => rows.length > 0);
+
+  if (nonEmptyPhotos.length === 0) {
+    return {
+      merchant: null,
+      purchaseDate: null,
+      rawText: '',
+      stitchedRows: [],
+      items: [],
+    };
+  }
+  if (nonEmptyPhotos.length === 1) {
+    return parseArgentineReceiptFromStitchedRows(nonEmptyPhotos[0]!);
+  }
+
+  const completedSegments: LocalParsedReceipt[] = [];
+  let currentSegmentRows: readonly StitchedReceiptRow[] = nonEmptyPhotos[0]!;
+
+  for (let idx = 1; idx < nonEmptyPhotos.length; idx += 1) {
+    const nextPhotoRows = nonEmptyPhotos[idx]!;
+    if (currentSegmentRows.length === 0) {
+      currentSegmentRows = nextPhotoRows;
+      continue;
+    }
+
+    const segInfo = parseStitchedSegmentInternal(currentSegmentRows);
+    const nextHasAfipHeader = nextPhotoRows.some((row) =>
+      AFIP_TABLE_HEADER_REGEX.test(row.text.trim()),
+    );
+    const isMultiPageIncompleteAfip =
+      segInfo.sawAfipTable && !segInfo.hasFinalAfipTotalOrCae && nextHasAfipHeader;
+    const isSegmentComplete = segInfo.hitTerminalFooter && !isMultiPageIncompleteAfip;
+
+    if (!isSegmentComplete) {
+      currentSegmentRows = mergeTwoPhotoRowStreams(currentSegmentRows, nextPhotoRows);
+      continue;
+    }
+
+    // Current segment already reached a terminal receipt footer (e.g. TOTAL).
+    // Check if nextPhotoRows is an overlapping re-shot of the bottom of that same receipt.
+    const activeWithFooter = currentSegmentRows.slice(
+      0,
+      Math.min(currentSegmentRows.length, segInfo.cutoffRowIndex + 1),
+    );
+    const activeBeforeFooter = currentSegmentRows.slice(0, segInfo.cutoffRowIndex);
+    const overlapCandidates: ReadonlyArray<readonly StitchedReceiptRow[]> = [
+      activeWithFooter,
+      activeBeforeFooter,
+      currentSegmentRows,
+    ];
+
+    let matchedCandidate: {
+      readonly baseRows: readonly StitchedReceiptRow[];
+      readonly match: SeamOverlapMatch;
+    } | null = null;
+
+    for (const baseRows of overlapCandidates) {
+      if (baseRows.length === 0) {
+        continue;
+      }
+      const match = findSeamOverlap(baseRows, nextPhotoRows);
+      if (match) {
+        matchedCandidate = { baseRows, match };
+        break;
+      }
+    }
+
+    if (matchedCandidate) {
+      const { mergedPrefixAndSeam, suffixAfterSeam } = applySeamOverlap(
+        matchedCandidate.baseRows,
+        nextPhotoRows,
+        matchedCandidate.match,
+      );
+      completedSegments.push(parseStitchedSegmentInternal(mergedPrefixAndSeam).parsed);
+      currentSegmentRows = suffixAfterSeam;
+    } else {
+      completedSegments.push(segInfo.parsed);
+      currentSegmentRows = nextPhotoRows;
+    }
+  }
+
+  if (currentSegmentRows.length > 0) {
+    completedSegments.push(parseStitchedSegmentInternal(currentSegmentRows).parsed);
+  }
+
+  const segmentsWithItems = completedSegments.filter((seg) => seg.items.length > 0);
+  const metadataSource = segmentsWithItems.length > 0 ? segmentsWithItems : completedSegments;
+  const allStitchedRows = nonEmptyPhotos.flatMap((rows) => rows.map((row) => row.text));
+
+  return {
+    merchant: combineSegmentMerchants(metadataSource),
+    purchaseDate: metadataSource.find((seg) => seg.purchaseDate !== null)?.purchaseDate ?? null,
+    rawText: allStitchedRows.join('\n'),
+    stitchedRows: allStitchedRows,
+    items: segmentsWithItems.flatMap((seg) => seg.items),
+  };
 }
 
 function parseArgentineReceiptFromStitchedRows(
   stitched: readonly StitchedReceiptRow[],
 ): LocalParsedReceipt {
+  return parseStitchedSegmentInternal(stitched).parsed;
+}
+
+function parseStitchedSegmentInternal(
+  stitched: readonly StitchedReceiptRow[],
+): InternalSegmentParseResult {
   const merchant = extractMerchant(stitched);
   const purchaseDate = extractPurchaseDate(stitched);
   const detectedReceiptTotal = extractReceiptExpectedSubtotal(stitched);
@@ -2172,6 +2375,8 @@ function parseArgentineReceiptFromStitchedRows(
   let lastItemAcceptsTrailingBarcode = false;
   let lastItemNeedsPriceRecovery = false;
   let sawAfipTable = false;
+  let hitTerminalFooter = false;
+  let cutoffRowIndex = stitched.length;
 
   for (let rowIndex = 0; rowIndex < stitched.length; rowIndex += 1) {
     const row = stitched[rowIndex]!;
@@ -2214,6 +2419,8 @@ function parseArgentineReceiptFromStitchedRows(
         inAfipTable = false;
         lastAfipItemIndex = null;
         if (trackedItems.length > 0 && rowIndex >= lastAfipHeaderRowIndex) {
+          hitTerminalFooter = true;
+          cutoffRowIndex = rowIndex;
           break;
         }
         continue;
@@ -2254,6 +2461,8 @@ function parseArgentineReceiptFromStitchedRows(
     }
 
     if (trackedItems.length > 0 && FOOTER_CUTOFF_REGEX.test(normalized) && rowIndex >= lastAfipHeaderRowIndex) {
+      hitTerminalFooter = true;
+      cutoffRowIndex = rowIndex;
       break;
     }
 
@@ -2796,12 +3005,23 @@ function parseArgentineReceiptFromStitchedRows(
   }
 
   const reconciledItems = reconcileTrackedItemsMath(trackedItems, detectedReceiptTotal);
+  const hasFinalAfipTotalOrCae = stitched.some((r) =>
+    /(?:[tr]\s*o\s*t\s*a\s*l\s*\(|importe\s+total\b|c\.?\s*a\.?\s*e\.?\s*(?:n[°ºo.]?\s*)?:?\s*\d{8,})/i.test(
+      r.text,
+    ),
+  );
 
   return {
-    merchant,
-    purchaseDate,
-    rawText: stitched.map((row) => row.text).join('\n'),
-    stitchedRows: stitched.map((row) => row.text),
-    items: consolidateIdenticalPricedItems(reconciledItems),
+    parsed: {
+      merchant,
+      purchaseDate,
+      rawText: stitched.map((row) => row.text).join('\n'),
+      stitchedRows: stitched.map((row) => row.text),
+      items: consolidateIdenticalPricedItems(reconciledItems),
+    },
+    hitTerminalFooter,
+    cutoffRowIndex,
+    sawAfipTable,
+    hasFinalAfipTotalOrCae,
   };
 }
